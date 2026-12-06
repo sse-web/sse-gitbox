@@ -68,7 +68,7 @@ export function ConnectGitHubModal({
                 Connect GitHub Account
               </h2>
               <p className="gb-text-muted text-[11px]">
-                Unlock private repos, folder uploads, and 5,000 req/hr.
+                Next step: choose exactly which orgs &amp; repos are allowed.
               </p>
             </div>
           </div>
@@ -87,7 +87,7 @@ export function ConnectGitHubModal({
               href="/api/auth/github/login"
               className="flex w-full items-center justify-center gap-2 rounded-2xl bg-white py-3 text-xs font-black text-slate-950 transition hover:bg-slate-200"
             >
-              Sign in with GitHub OAuth
+              Authorize with GitHub OAuth
             </a>
             <div className="gb-text-muted text-center text-[10px] font-bold uppercase tracking-wider">
               or connect with Personal Access Token
@@ -129,7 +129,7 @@ export function ConnectGitHubModal({
             <p className="gb-text-muted mt-1.5 text-[11px] leading-relaxed">
               Use a <strong>Classic Token</strong> with <code>repo</code> scope,
               or a <strong>Fine-Grained Token</strong> with{" "}
-              <code>Contents: Read &amp; Write</code> on your repositories.
+              <code>Contents: Read &amp; Write</code> on your selected orgs.
             </p>
           </div>
 
@@ -143,15 +143,14 @@ export function ConnectGitHubModal({
             ) : (
               <Lock className="h-4 w-4" />
             )}
-            Connect Securely
+            Connect GitHub &amp; Choose Allowed Repos
           </button>
         </form>
 
         <div className="gb-inset gb-text-muted flex items-center gap-2 rounded-2xl px-3.5 py-2.5 text-[11px]">
           <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>
-            Encrypted with AES-256-GCM inside an HttpOnly cookie. Never stored
-            in any database or localStorage.
+            Stored strictly in an AES-256-GCM encrypted HttpOnly cookie.
           </span>
         </div>
       </div>

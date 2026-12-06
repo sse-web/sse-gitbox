@@ -1,4 +1,4 @@
-// @route-desc: Complete GitHub OAuth callback and save encrypted session cookie.
+// @route-desc: Complete GitHub OAuth callback and open Repo Access Selector.
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { ghFetch } from "@/lib/github-api";
@@ -30,7 +30,7 @@ export async function GET(req: Request) {
     return res;
   };
 
-  if (oauthError) return fail(`GitHub login cancelled (${oauthError}).`);
+  if (oauthError) return fail(`GitHub connection cancelled (${oauthError}).`);
   if (!code || !state) return fail("Missing GitHub authorization code.");
 
   const jar = await cookies();
@@ -91,7 +91,7 @@ export async function GET(req: Request) {
     expiresAt: Date.now() + 1000 * 60 * 60 * 24 * 30,
   };
 
-  const res = NextResponse.redirect(new URL("/", appBase));
+  const res = NextResponse.redirect(new URL("/?setup_access=1", appBase));
   res.cookies.delete(GH_OAUTH_STATE_COOKIE);
   res.cookies.set(
     GH_SESSION_COOKIE,

@@ -1,13 +1,15 @@
-// @route-desc: Create a single atomic Git commit from uploaded blobs or file deletions on a GitHub branch.
+// @route-desc: Step 3 / Direct Upload — Create a single atomic Git commit from uploaded blobs or file deletions.
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   ghFetch,
+  isValidBranchName,
+  isValidGitSha,
   isValidRepoSegment,
   readGitHubError,
   sanitizeRepoPath,
 } from "@/lib/github-api";
-import { getGitHubSession } from "@/lib/github-session";
+import { CLEAN_MARKER_PATH, requireWriteGuard } from "@/lib/github-session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,23 +19,24 @@ const commitSchema = z.object({
   repo: z.string().trim().min(1),
   branch: z.string().trim().min(1).max(120),
   newBranch: z.string().trim().max(120).optional().default(""),
-  message: z
-    .string()
-    .trim()
-    .min(1, "Commit message is required.")
-    .max(300),
+  message: z.string().trim().min(1, "Commit message is required.").max(300),
   blobs: z
     .array(
       z.object({
         path: z.string().trim().min(1).max(500),
-        sha: z.string().regex(/^[a-f0-9]{40}$/i),
+        sha: z.string().refine(isValidGitSha, "Invalid Git SHA."),
         mode: z.enum(["100644", "100755"]).optional().default("100644"),
       })
     )
     .max(2000)
     .default([]),
-  deletePaths: z.array(z.string().trim().min(1).max(500)).max(1000).optional().default([]),
+  deletePaths: z
+    .array(z.string().trim().min(1).max(500))
+    .max(1000)
+    .optional()
+    .default([]),
   replaceFolder: z.string().trim().max(400).optional().default(""),
+  removeCleanMarker: z.boolean().optional().default(true),
   emptyRepoBootstrap: z
     .object({
       path: z.string().trim().min(1),
@@ -43,14 +46,6 @@ const commitSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const session = await getGitHubSession();
-  if (!session) {
-    return NextResponse.json(
-      { error: "Connect your GitHub account or token to commit changes." },
-      { status: 401 }
-    );
-  }
-
   const body = await req.json().catch(() => null);
   const parsed = commitSchema.safeParse(body);
   if (!parsed.success) {
@@ -69,12 +64,22 @@ export async function POST(req: Request) {
     blobs,
     deletePaths,
     replaceFolder,
+    removeCleanMarker,
     emptyRepoBootstrap,
   } = parsed.data;
 
-  if (!isValidRepoSegment(owner) || !isValidRepoSegment(repo)) {
-    return NextResponse.json({ error: "Invalid owner or repo." }, { status: 400 });
+  if (
+    !isValidRepoSegment(owner) ||
+    !isValidRepoSegment(repo) ||
+    !isValidBranchName(branch) ||
+    (newBranch.trim() && !isValidBranchName(newBranch))
+  ) {
+    return NextResponse.json(
+      { error: "Invalid repository or branch name." },
+      { status: 400 }
+    );
   }
+
   if (blobs.length === 0 && deletePaths.length === 0 && !emptyRepoBootstrap) {
     return NextResponse.json(
       { error: "No files or deletions included in this commit." },
@@ -82,16 +87,18 @@ export async function POST(req: Request) {
     );
   }
 
-  const token = session.token;
+  const guard = await requireWriteGuard(owner, repo);
+  if (!guard.ok) return guard.response;
+  const token = guard.token;
+
   const targetBranch = newBranch.trim() || branch;
 
-  // 1. Resolve current branch ref
   let refRes = await ghFetch(
     `/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(branch)}`,
     { token }
   );
 
-  // Handle completely empty repo by bootstrapping one file via Contents API
+  // Empty repo initialization via Contents API
   if ((refRes.status === 404 || refRes.status === 409) && emptyRepoBootstrap) {
     const bootPath = sanitizeRepoPath(emptyRepoBootstrap.path);
     const putRes = await ghFetch(
@@ -128,6 +135,7 @@ export async function POST(req: Request) {
           putData.commit?.html_url ||
           `https://github.com/${owner}/${repo}/tree/${encodeURIComponent(branch)}`,
         filesCommitted: 1,
+        filesDeleted: 0,
       });
     }
     refRes = await ghFetch(
@@ -153,7 +161,6 @@ export async function POST(req: Request) {
     );
   }
 
-  // 2. Get parent commit's base_tree SHA
   const parentRes = await ghFetch(
     `/repos/${owner}/${repo}/git/commits/${parentCommitSha}`,
     { token }
@@ -171,7 +178,6 @@ export async function POST(req: Request) {
     );
   }
 
-  // 3. Build Git Tree entries (preserving untouched files via base_tree)
   const uploadedPathSet = new Set<string>();
   const treeEntries: Array<{
     path: string;
@@ -192,9 +198,9 @@ export async function POST(req: Request) {
     });
   }
 
-  // Optional: If replacing a specific folder, mark removed files in that folder as sha: null
+  // Inspect existing tree if we need to strip `.gitbox-clean` or replace a subfolder
   const cleanReplaceFolder = sanitizeRepoPath(replaceFolder);
-  if (cleanReplaceFolder) {
+  if (cleanReplaceFolder || (removeCleanMarker && blobs.length > 0)) {
     const existingTreeRes = await ghFetch(
       `/repos/${owner}/${repo}/git/trees/${baseTreeSha}?recursive=1`,
       { token }
@@ -203,11 +209,25 @@ export async function POST(req: Request) {
       const existingJson = (await existingTreeRes.json()) as {
         tree?: Array<{ path?: string; type?: string }>;
       };
-      const prefix = `${cleanReplaceFolder}/`;
+      const prefix = cleanReplaceFolder ? `${cleanReplaceFolder}/` : "";
       for (const item of existingJson.tree || []) {
+        if (item.type !== "blob" || !item.path) continue;
         if (
-          item.type === "blob" &&
-          item.path &&
+          removeCleanMarker &&
+          blobs.length > 0 &&
+          item.path === CLEAN_MARKER_PATH &&
+          !uploadedPathSet.has(CLEAN_MARKER_PATH)
+        ) {
+          treeEntries.push({
+            path: CLEAN_MARKER_PATH,
+            mode: "100644",
+            type: "blob",
+            sha: null,
+          });
+          continue;
+        }
+        if (
+          prefix &&
           item.path.startsWith(prefix) &&
           !uploadedPathSet.has(item.path)
         ) {
@@ -222,7 +242,6 @@ export async function POST(req: Request) {
     }
   }
 
-  // Explicit deletions
   for (const dp of deletePaths) {
     const cleanDel = sanitizeRepoPath(dp);
     if (!cleanDel || uploadedPathSet.has(cleanDel)) continue;
@@ -234,7 +253,6 @@ export async function POST(req: Request) {
     });
   }
 
-  // 4. Create the new Git Tree
   const newTreeRes = await ghFetch(`/repos/${owner}/${repo}/git/trees`, {
     method: "POST",
     token,
@@ -259,7 +277,6 @@ export async function POST(req: Request) {
     );
   }
 
-  // 5. Create the single atomic Git Commit
   const newCommitRes = await ghFetch(`/repos/${owner}/${repo}/git/commits`, {
     method: "POST",
     token,
@@ -287,7 +304,6 @@ export async function POST(req: Request) {
     );
   }
 
-  // 6. Update existing branch OR create new branch pointing to this commit
   if (newBranch.trim() && newBranch.trim() !== branch) {
     const createRefRes = await ghFetch(`/repos/${owner}/${repo}/git/refs`, {
       method: "POST",
@@ -300,7 +316,9 @@ export async function POST(req: Request) {
     if (!createRefRes.ok) {
       const err = await readGitHubError(createRefRes);
       return NextResponse.json(
-        { error: `Commit created, but could not create branch "${newBranch.trim()}": ${err}` },
+        {
+          error: `Commit created, but could not create branch "${newBranch.trim()}": ${err}`,
+        },
         { status: createRefRes.status }
       );
     }
@@ -319,7 +337,7 @@ export async function POST(req: Request) {
     if (!updateRefRes.ok) {
       const err = await readGitHubError(updateRefRes);
       return NextResponse.json(
-        { error: `Could not update branch "${branch}" (branch may have new commits or protection rules): ${err}` },
+        { error: `Could not update branch "${branch}": ${err}` },
         { status: updateRefRes.status }
       );
     }

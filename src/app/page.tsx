@@ -1,10 +1,12 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   Archive,
+  Check,
   ExternalLink,
   FolderGit2,
   FolderUp,
@@ -13,21 +15,25 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  LogIn,
   LogOut,
   Moon,
   RefreshCw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sun,
 } from "lucide-react";
 import { ConnectGitHubModal } from "@/components/ConnectGitHubModal";
 import { FolderUploader } from "@/components/FolderUploader";
+import { RepoAccessModal } from "@/components/RepoAccessModal";
 import { RepoExplorer } from "@/components/RepoExplorer";
 import { useThemeMode } from "@/components/ThemeProvider";
 import { parseGitHubInput } from "@/lib/github-api";
 import type {
+  AuthStateResponse,
   GitHubRepoSummary,
-  GitHubUserSummary,
+  RepoAccessPolicy,
   RepoTreeResponse,
 } from "@/lib/types";
 
@@ -35,10 +41,11 @@ function GitBoxWorkspace() {
   const sp = useSearchParams();
   const { mode, toggleMode } = useThemeMode();
 
-  const [user, setUser] = useState<GitHubUserSummary | null>(null);
-  const [oauthConfigured, setOauthConfigured] = useState(false);
-  const [accountsUrl, setAccountsUrl] = useState("https://sse-account.vercel.app");
-  const [connectOpen, setConnectOpen] = useState(false);
+  const [authState, setAuthState] = useState<AuthStateResponse | null>(null);
+  const [connectOpen, setConnectOpen] = useState(
+    sp.get("connect_github") === "1"
+  );
+  const [accessOpen, setAccessOpen] = useState(sp.get("setup_access") === "1");
 
   const [repos, setRepos] = useState<GitHubRepoSummary[]>([]);
   const [reposLoading, setReposLoading] = useState(false);
@@ -67,6 +74,21 @@ function GitBoxWorkspace() {
       setReposLoading(false);
     }
   }, []);
+
+  const loadAuthState = useCallback(async () => {
+    const res = await fetch("/api/auth/me", {
+      cache: "no-store",
+      credentials: "include",
+    });
+    if (!res.ok) return;
+    const data = (await res.json()) as AuthStateResponse;
+    setAuthState(data);
+    if (data.loggedIn && data.githubUser) {
+      void loadMyRepos();
+    } else {
+      setRepos([]);
+    }
+  }, [loadMyRepos]);
 
   const loadRepoTree = useCallback(
     async (
@@ -102,19 +124,7 @@ function GitBoxWorkspace() {
   );
 
   useEffect(() => {
-    fetch("/api/auth/me", { cache: "no-store", credentials: "include" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!d) return;
-        setOauthConfigured(Boolean(d.oauthConfigured));
-        if (d.accountsUrl) setAccountsUrl(d.accountsUrl);
-        if (d.authenticated && d.user) {
-          setUser(d.user);
-          void loadMyRepos();
-        }
-      })
-      .catch(() => {});
-
+    void loadAuthState();
     const initialRepo = sp.get("repo");
     if (initialRepo) {
       const parsed = parseGitHubInput(initialRepo);
@@ -127,7 +137,7 @@ function GitBoxWorkspace() {
         );
       }
     }
-  }, [loadMyRepos, loadRepoTree, sp]);
+  }, [loadAuthState, loadRepoTree, sp]);
 
   function handleUrlSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -141,14 +151,69 @@ function GitBoxWorkspace() {
     void loadRepoTree(parsed.owner, parsed.repo, parsed.branch, parsed.subPath);
   }
 
+  async function handleQuickAllow(scope: "repo" | "org") {
+    if (!repoData || !authState) return;
+    const current = authState.accessPolicy;
+    const ownerLower = repoData.owner.toLowerCase();
+    const fullLower = `${ownerLower}/${repoData.repo.toLowerCase()}`;
+
+    const nextOrgs =
+      scope === "org"
+        ? Array.from(new Set([...current.allowedOrgs, ownerLower]))
+        : current.allowedOrgs;
+    const nextRepos =
+      scope === "repo"
+        ? Array.from(new Set([...current.allowedRepos, fullLower]))
+        : current.allowedRepos;
+
+    const res = await fetch("/api/github/access", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: current.mode === "all" ? "all" : "selected",
+        allowedOrgs: nextOrgs,
+        allowedRepos: nextRepos,
+      }),
+    });
+    if (res.ok) {
+      const j = (await res.json()) as { policy: RepoAccessPolicy };
+      setAuthState((prev) => (prev ? { ...prev, accessPolicy: j.policy } : prev));
+      await Promise.all([
+        loadMyRepos(),
+        loadRepoTree(repoData.owner, repoData.repo, repoData.branch, currentDir),
+      ]);
+    }
+  }
+
   async function handleLogout() {
     await fetch("/api/auth/logout", {
       method: "POST",
       credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target: "all" }),
     }).catch(() => {});
-    setUser(null);
+    setAuthState((prev) =>
+      prev
+        ? {
+            ...prev,
+            loggedIn: false,
+            sseUser: null,
+            githubUser: null,
+            accessPolicy: {
+              mode: "none",
+              allowedOrgs: [],
+              allowedRepos: [],
+              updatedAt: null,
+            },
+          }
+        : null
+    );
     setRepos([]);
-    setRepoData(null);
+    setActiveTab("download");
+    if (repoData) {
+      void loadRepoTree(repoData.owner, repoData.repo, repoData.branch, currentDir);
+    }
   }
 
   const owners = useMemo(
@@ -168,11 +233,21 @@ function GitBoxWorkspace() {
     });
   }, [repos, ownerFilter, repoFilter]);
 
+  const accessSummaryLabel = useMemo(() => {
+    const p = authState?.accessPolicy;
+    if (!p || p.mode === "none") return "0 Repos Allowed";
+    if (p.mode === "all") return "All Repos Allowed";
+    const parts: string[] = [];
+    if (p.allowedOrgs.length > 0) parts.push(`${p.allowedOrgs.length} org`);
+    if (p.allowedRepos.length > 0) parts.push(`${p.allowedRepos.length} repo`);
+    return `${parts.join(" + ")} allowed`;
+  }, [authState?.accessPolicy]);
+
   return (
     <div className="min-h-screen">
       {/* Header */}
       <header className="sticky top-0 z-40 border-b border-indigo-500/15 bg-[#070b14]/90 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-emerald-400 text-white shadow-lg shadow-indigo-500/25">
               <FolderGit2 className="h-5 w-5" />
@@ -183,16 +258,16 @@ function GitBoxWorkspace() {
                   SSE GITBOX
                 </span>
                 <span className="hidden rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold uppercase text-emerald-300 sm:inline-block">
-                  ZIP &amp; Folder Push
+                  v2.0
                 </span>
               </div>
               <div className="truncate text-[10px] text-slate-400">
-                GitHub Selective Download &amp; Upload
+                Public ZIP Download · Login-Gated Upload
               </div>
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={toggleMode}
@@ -206,53 +281,54 @@ function GitBoxWorkspace() {
               )}
             </button>
 
-            <a
-              href={accountsUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="hidden items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 px-3 py-2 text-xs font-bold text-slate-300 hover:border-indigo-500 sm:inline-flex"
-            >
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-              SSE Accounts
-            </a>
+            {authState?.loggedIn ? (
+              <>
+                {authState.githubUser ? (
+                  <button
+                    type="button"
+                    onClick={() => setAccessOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-2 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/20"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">{accessSummaryLabel}</span>
+                    <span className="sm:hidden">Access</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConnectOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-300 hover:bg-amber-500/25"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    Connect GitHub
+                  </button>
+                )}
 
-            {user ? (
-              <div className="flex items-center gap-1.5">
-                <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/90 py-1.5 pl-1.5 pr-2.5 text-xs font-bold text-white">
-                  {user.avatarUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={user.avatarUrl}
-                      alt={user.login}
-                      className="h-6 w-6 rounded-lg object-cover"
-                    />
-                  ) : (
-                    <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-600 text-[10px]">
-                      {user.login.slice(0, 2).toUpperCase()}
-                    </span>
-                  )}
-                  <span className="hidden max-w-[110px] truncate sm:inline">
-                    @{user.login}
+                <div className="hidden items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/90 py-1.5 pl-2 pr-2.5 text-xs font-bold text-white md:flex">
+                  <ShieldCheck className="h-3.5 w-3.5 text-indigo-400" />
+                  <span className="max-w-[110px] truncate">
+                    {authState.sseUser?.name ||
+                      `@${authState.githubUser?.login || "user"}`}
                   </span>
                 </div>
+
                 <button
                   type="button"
                   onClick={() => void handleLogout()}
-                  title="Disconnect GitHub"
+                  title="Sign Out"
                   className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-2 text-rose-400 hover:bg-rose-500/20"
                 >
                   <LogOut className="h-4 w-4" />
                 </button>
-              </div>
+              </>
             ) : (
-              <button
-                type="button"
-                onClick={() => setConnectOpen(true)}
+              <Link
+                href="/sign-in"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500"
               >
-                <KeyRound className="h-3.5 w-3.5" />
-                Connect GitHub
-              </button>
+                <LogIn className="h-3.5 w-3.5" />
+                Sign In
+              </Link>
             )}
           </div>
         </div>
@@ -263,13 +339,14 @@ function GitBoxWorkspace() {
         <section className="gb-card space-y-4 rounded-3xl p-5 sm:p-7">
           <div className="space-y-1">
             <h1 className="gb-text-primary text-xl font-black sm:text-2xl">
-              Download specific GitHub files/folders as ZIP — or upload folders
-              &amp; ZIPs in 1 commit
+              Download GitHub files/folders as ZIP — or sign in for safe{" "}
+              <code>sse-gitbox</code> uploads
             </h1>
-            <p className="gb-text-muted text-xs">
-              Paste any GitHub repository or folder URL below, or connect your
-              GitHub account to access private repos &amp; push folders from
-              mobile or desktop.
+            <p className="gb-text-muted text-xs leading-relaxed">
+              <strong>Download is open to everyone</strong> (paste any public
+              GitHub link below).{" "}
+              <strong>Upload &amp; Delete require login</strong> plus approving
+              which GitHub organisations or repositories are allowed.
             </p>
           </div>
 
@@ -311,7 +388,6 @@ function GitBoxWorkspace() {
         {/* Active Repository Workspace */}
         {repoData && (
           <section className="space-y-4">
-            {/* Repo Header + Branch Picker + Mode Tabs */}
             <div className="gb-card flex flex-col justify-between gap-4 rounded-3xl p-4 sm:flex-row sm:items-center sm:p-5">
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -337,6 +413,29 @@ function GitBoxWorkspace() {
                       </>
                     )}
                   </span>
+
+                  {authState?.loggedIn && authState.githubUser && repoData.canPush && (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        repoData.writeAllowed
+                          ? "bg-emerald-500/15 text-emerald-300"
+                          : "bg-amber-500/15 text-amber-300"
+                      }`}
+                    >
+                      {repoData.writeAllowed ? (
+                        <>
+                          <Check className="h-2.5 w-2.5" />
+                          Write Allowed
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="h-2.5 w-2.5" />
+                          Write Locked
+                        </>
+                      )}
+                    </span>
+                  )}
+
                   <a
                     href={`https://github.com/${repoData.owner}/${repoData.repo}/tree/${encodeURIComponent(
                       repoData.branch
@@ -394,7 +493,7 @@ function GitBoxWorkspace() {
                 </div>
               </div>
 
-              {/* Switch Between Selective ZIP Download & Folder/ZIP Upload */}
+              {/* Tab Switcher: Download (Always Public) vs Upload / Replace (Login-Gated) */}
               <div className="gb-inset inline-flex self-start rounded-2xl p-1 sm:self-center">
                 <button
                   type="button"
@@ -406,7 +505,7 @@ function GitBoxWorkspace() {
                   }`}
                 >
                   <Archive className="h-3.5 w-3.5" />
-                  Browse &amp; Download ZIP
+                  Download ZIP
                 </button>
                 <button
                   type="button"
@@ -417,8 +516,12 @@ function GitBoxWorkspace() {
                       : "gb-text-muted hover:text-white"
                   }`}
                 >
-                  <FolderUp className="h-3.5 w-3.5" />
-                  Upload Folder / ZIP
+                  {authState?.loggedIn ? (
+                    <FolderUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <Lock className="h-3.5 w-3.5" />
+                  )}
+                  Upload / Replace
                 </button>
               </div>
             </div>
@@ -440,17 +543,19 @@ function GitBoxWorkspace() {
               />
             ) : (
               <FolderUploader
-                key={`up-${repoData.owner}/${repoData.repo}@${repoData.branch}`}
-                user={user}
+                key={`up-${repoData.owner}/${repoData.repo}@${repoData.branch}@${repoData.writeAllowed}`}
+                authState={authState}
                 repoData={repoData}
                 initialTargetDir={currentDir}
-                onOpenConnect={() => setConnectOpen(true)}
-                onCommitSuccess={() =>
+                onOpenConnectGitHub={() => setConnectOpen(true)}
+                onOpenAccessModal={() => setAccessOpen(true)}
+                onQuickAllowRepo={(scope) => void handleQuickAllow(scope)}
+                onCommitSuccess={(nextBranch) =>
                   void loadRepoTree(
                     repoData.owner,
                     repoData.repo,
-                    repoData.branch,
-                    currentDir
+                    nextBranch || repoData.branch,
+                    ""
                   )
                 }
               />
@@ -458,24 +563,32 @@ function GitBoxWorkspace() {
           </section>
         )}
 
-        {/* Connected User's Repositories & Orgs (e.g. sse-web, sse-bots) */}
+        {/* Bottom Section: Logged-in User's Repositories & Access Manager */}
         <section className="space-y-4">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div>
               <h2 className="gb-text-primary text-base font-black">
-                {user
+                {authState?.loggedIn && authState.githubUser
                   ? `Your Repositories & Organisations (${repos.length})`
-                  : "Connect GitHub for Private Repos & Uploads"}
+                  : "Upload, Delete & Private Repos"}
               </h2>
               <p className="gb-text-muted text-xs">
-                {user
-                  ? "Tap any personal or organisation repo (like sse-web or sse-bots) to browse, download ZIPs, or push folders."
-                  : "You can already download files from any public repo above, or connect GitHub to list your private repos and upload folders."}
+                {authState?.loggedIn && authState.githubUser
+                  ? "Configure which orgs or repos are allowed for uploads & deletions, then open any repo."
+                  : "Sign in with SSE Accounts, connect GitHub, and allow your preferred orgs/repos (like sse-web)."}
               </p>
             </div>
 
-            {user && (
+            {authState?.loggedIn && authState.githubUser && (
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAccessOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-extrabold text-emerald-300 hover:bg-emerald-500/20"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  Configure Allowed Orgs/Repos
+                </button>
                 <select
                   value={ownerFilter}
                   onChange={(e) => setOwnerFilter(e.target.value)}
@@ -488,7 +601,7 @@ function GitBoxWorkspace() {
                     </option>
                   ))}
                 </select>
-                <div className="relative sm:w-56">
+                <div className="relative sm:w-52">
                   <Search className="gb-text-muted pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5" />
                   <input
                     value={repoFilter}
@@ -501,23 +614,41 @@ function GitBoxWorkspace() {
             )}
           </div>
 
-          {!user ? (
+          {!authState?.loggedIn ? (
             <div className="gb-card flex flex-col items-center justify-between gap-4 rounded-3xl p-6 sm:flex-row">
               <div className="space-y-1 text-center sm:text-left">
                 <div className="gb-text-primary text-sm font-extrabold">
-                  Want 1-tap access to all your <code>sse-web</code> and{" "}
-                  <code>sse-bots</code> repos?
+                  Sign in to unlock Uploads, Deletions &amp; Org Access Control
                 </div>
                 <p className="gb-text-muted text-xs">
-                  Connect your GitHub Personal Access Token or OAuth account —
-                  takes 15 seconds and unlocks private ZIP downloads + folder
-                  pushes.
+                  1. Sign in with SSE Accounts → 2. Connect GitHub → 3. Choose
+                  allowed orgs/repos (like <code>sse-web</code>) → 4. Upload via{" "}
+                  <code>sse-gitbox</code> branch or directly.
+                </p>
+              </div>
+              <Link
+                href="/sign-in"
+                className="inline-flex shrink-0 items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500"
+              >
+                <LogIn className="h-4 w-4" />
+                Sign In
+              </Link>
+            </div>
+          ) : !authState.githubUser ? (
+            <div className="gb-card flex flex-col items-center justify-between gap-4 rounded-3xl p-6 sm:flex-row">
+              <div className="space-y-1 text-center sm:text-left">
+                <div className="gb-text-primary text-sm font-extrabold">
+                  Connect GitHub to select allowed organisations &amp; repos
+                </div>
+                <p className="gb-text-muted text-xs">
+                  Connect via GitHub OAuth or a Personal Access Token to browse
+                  your <code>sse-web</code> and <code>sse-bots</code> repos.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setConnectOpen(true)}
-                className="inline-flex shrink-0 items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500"
+                className="inline-flex shrink-0 items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-2.5 text-xs font-extrabold text-white hover:bg-indigo-500"
               >
                 <KeyRound className="h-4 w-4" />
                 Connect GitHub
@@ -567,8 +698,18 @@ function GitBoxWorkspace() {
                       <GitBranch className="h-3 w-3 text-indigo-400" />
                       {r.defaultBranch}
                     </span>
-                    <span>
-                      {r.canPush ? "Read & Upload" : "Read Only"}
+                    <span
+                      className={
+                        r.writeAllowed
+                          ? "font-bold text-emerald-400"
+                          : "text-slate-500"
+                      }
+                    >
+                      {r.writeAllowed
+                        ? "Upload Allowed"
+                        : r.canPush
+                          ? "Locked (Allow to Upload)"
+                          : "Read Only"}
                     </span>
                   </div>
                 </button>
@@ -580,21 +721,34 @@ function GitBoxWorkspace() {
 
       <ConnectGitHubModal
         open={connectOpen}
-        oauthConfigured={oauthConfigured}
+        oauthConfigured={Boolean(authState?.githubOAuthConfigured)}
         onClose={() => setConnectOpen(false)}
-        onConnected={(nextUser) => {
-          setUser(nextUser);
-          void loadMyRepos();
-          if (repoData) {
-            void loadRepoTree(
-              repoData.owner,
-              repoData.repo,
-              repoData.branch,
-              currentDir
-            );
-          }
+        onConnected={async () => {
+          await loadAuthState();
+          setAccessOpen(true);
         }}
       />
+
+      {authState && (
+        <RepoAccessModal
+          open={accessOpen}
+          repos={repos}
+          currentPolicy={authState.accessPolicy}
+          onClose={() => setAccessOpen(false)}
+          onSaved={async (policy) => {
+            setAuthState((prev) => (prev ? { ...prev, accessPolicy: policy } : prev));
+            await loadMyRepos();
+            if (repoData) {
+              await loadRepoTree(
+                repoData.owner,
+                repoData.repo,
+                repoData.branch,
+                currentDir
+              );
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

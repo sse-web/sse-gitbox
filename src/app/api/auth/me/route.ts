@@ -1,25 +1,36 @@
-// @route-desc: Return active GitHub session status and OAuth availability.
+// @route-desc: Return SSE login state, connected GitHub account, and allowed org/repo policy.
 import { NextResponse } from "next/server";
 import {
   getAccountsBaseUrl,
   getAppBaseUrl,
-  getGitHubSession,
+  getRepoAccessPolicy,
   isGitHubOAuthConfigured,
+  isSseOAuthConfigured,
+  isUserLoggedIn,
 } from "@/lib/github-session";
+import type { AuthStateResponse } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const session = await getGitHubSession();
-  return NextResponse.json(
-    {
-      authenticated: Boolean(session),
-      user: session?.user ?? null,
-      oauthConfigured: isGitHubOAuthConfigured(),
-      accountsUrl: getAccountsBaseUrl(),
-      appUrl: getAppBaseUrl(),
-    },
-    { headers: { "Cache-Control": "no-store" } }
-  );
+  const [{ loggedIn, sseSession, githubSession }, accessPolicy] =
+    await Promise.all([isUserLoggedIn(), getRepoAccessPolicy()]);
+
+  const payload: AuthStateResponse = {
+    loggedIn,
+    sseUser: sseSession?.user ?? null,
+    githubUser: loggedIn ? githubSession?.user ?? null : null,
+    sseOAuthConfigured: isSseOAuthConfigured(),
+    githubOAuthConfigured: isGitHubOAuthConfigured(),
+    accessPolicy: loggedIn
+      ? accessPolicy
+      : { mode: "none", allowedOrgs: [], allowedRepos: [], updatedAt: null },
+    accountsUrl: getAccountsBaseUrl(),
+    appUrl: getAppBaseUrl(),
+  };
+
+  return NextResponse.json(payload, {
+    headers: { "Cache-Control": "no-store" },
+  });
 }

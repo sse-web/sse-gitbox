@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   return NextResponse.json(
-    { ok: true, service: "SSE GitBox", timestamp: new Date().toISOString() },
+    { ok: true, service: "SSE GitBox", version: "2.0.0" },
     { headers: { "Cache-Control": "no-store" } }
   );
 }

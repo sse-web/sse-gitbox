@@ -1,4 +1,4 @@
-// @route-desc: Verify a GitHub Personal Access Token and store it in an encrypted HttpOnly cookie.
+// @route-desc: Verify a GitHub Personal Access Token and bind it to the logged-in session.
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ghFetch, readGitHubError } from "@/lib/github-api";
@@ -6,6 +6,8 @@ import {
   GH_SESSION_COOKIE,
   encryptCookie,
   getCookieOptions,
+  getSseSession,
+  isSseOAuthConfigured,
   type StoredGitHubSession,
 } from "@/lib/github-session";
 
@@ -13,10 +15,24 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const tokenSchema = z.object({
-  token: z.string().trim().min(10, "Please enter a valid GitHub Personal Access Token.").max(300),
+  token: z
+    .string()
+    .trim()
+    .min(10, "Please enter a valid GitHub Personal Access Token.")
+    .max(300),
 });
 
 export async function POST(req: Request) {
+  if (isSseOAuthConfigured()) {
+    const sse = await getSseSession();
+    if (!sse) {
+      return NextResponse.json(
+        { error: "Please sign in with SSE Accounts before connecting GitHub." },
+        { status: 401 }
+      );
+    }
+  }
+
   const body = await req.json().catch(() => null);
   const parsed = tokenSchema.safeParse(body);
   if (!parsed.success) {

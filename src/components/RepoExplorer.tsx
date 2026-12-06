@@ -93,7 +93,6 @@ export function RepoExplorer({
     return map;
   }, [allBlobs]);
 
-  // Build entries for currentDir (or flat filtered search across whole repo)
   const visibleEntries = useMemo<DirEntry[]>(() => {
     const q = search.trim().toLowerCase();
     if (q) {
@@ -277,7 +276,6 @@ export function RepoExplorer({
         ? getCommonPrefix(selectedItems.map((f) => f.path))
         : "";
 
-      // Fetch files in parallel batches of 5 for fast mobile & desktop downloads
       const CONCURRENCY = 5;
       let done = 0;
 
@@ -338,7 +336,7 @@ export function RepoExplorer({
   }
 
   async function deleteSelectedFiles() {
-    if (!repoData.canPush || selectedItems.length === 0 || deleting) return;
+    if (!repoData.writeAllowed || selectedItems.length === 0 || deleting) return;
     if (
       !confirm(
         `Delete ${selectedItems.length} selected file(s) from ${repoData.owner}/${repoData.repo} (${repoData.branch}) in one commit?`
@@ -369,7 +367,11 @@ export function RepoExplorer({
         return;
       }
       clearSelection();
-      setNotice(`Deleted ${selectedItems.length} file(s) in commit ${String(j.commitSha || "").slice(0, 7)}.`);
+      setNotice(
+        `Deleted ${selectedItems.length} file(s) in commit ${String(
+          j.commitSha || ""
+        ).slice(0, 7)}.`
+      );
       onRefreshTree();
     } catch {
       setError("Network error while deleting files.");
@@ -388,8 +390,8 @@ export function RepoExplorer({
           This repository is empty
         </h3>
         <p className="gb-text-muted text-xs">
-          Switch to the <strong>Upload Folder / ZIP</strong> tab above to push
-          your first folder or ZIP directly to <code>{repoData.branch}</code>.
+          Switch to the <strong>Upload / Replace</strong> tab above (after
+          signing in and allowing this repo) to push your first folder or ZIP.
         </p>
       </div>
     );
@@ -443,7 +445,7 @@ export function RepoExplorer({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {repoData.canPush && selectedItems.length > 0 && (
+            {repoData.writeAllowed && selectedItems.length > 0 && (
               <button
                 type="button"
                 disabled={deleting || zipping}
@@ -455,7 +457,7 @@ export function RepoExplorer({
                 ) : (
                   <Trash2 className="h-3.5 w-3.5" />
                 )}
-                Delete
+                Delete Selected
               </button>
             )}
 
@@ -481,7 +483,6 @@ export function RepoExplorer({
           </div>
         </div>
 
-        {/* Live Progress Bar */}
         {zipProgress && (
           <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
             <div
@@ -566,7 +567,6 @@ export function RepoExplorer({
                   }`}
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3">
-                    {/* Tri-state Checkbox */}
                     <button
                       type="button"
                       aria-label={`Select ${entry.fullPath}`}

@@ -1,13 +1,14 @@
-// @route-desc: Download a raw GitHub blob (for ZIP packing or preview) and create Git blobs for uploads.
+// @route-desc: Download raw GitHub blobs for ZIP packing (public/read) and upload Git blobs (write-guarded).
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   ghFetch,
+  isValidGitSha,
   isValidRepoSegment,
   readGitHubError,
   sanitizeRepoPath,
 } from "@/lib/github-api";
-import { getGitHubSession, resolveReadToken } from "@/lib/github-session";
+import { requireWriteGuard, resolveReadToken } from "@/lib/github-session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,10 +22,10 @@ export async function GET(req: Request) {
   if (
     !isValidRepoSegment(owner) ||
     !isValidRepoSegment(repo) ||
-    !/^[a-f0-9]{40}$/i.test(sha)
+    !isValidGitSha(sha)
   ) {
     return NextResponse.json(
-      { error: "Valid owner, repo, and 40-char blob sha are required." },
+      { error: "Valid owner, repo, and Git blob sha are required." },
       { status: 400 }
     );
   }
@@ -67,14 +68,6 @@ const createBlobSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const session = await getGitHubSession();
-  if (!session) {
-    return NextResponse.json(
-      { error: "Connect your GitHub account or token to upload files." },
-      { status: 401 }
-    );
-  }
-
   const body = await req.json().catch(() => null);
   const parsed = createBlobSchema.safeParse(body);
   if (!parsed.success) {
@@ -89,6 +82,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid owner or repo." }, { status: 400 });
   }
 
+  const guard = await requireWriteGuard(owner, repo);
+  if (!guard.ok) return guard.response;
+
   const results: Array<{ path: string; sha: string; mode: string }> = [];
 
   for (const f of files) {
@@ -97,7 +93,7 @@ export async function POST(req: Request) {
 
     const blobRes = await ghFetch(`/repos/${owner}/${repo}/git/blobs`, {
       method: "POST",
-      token: session.token,
+      token: guard.token,
       body: {
         content: f.contentBase64,
         encoding: "base64",

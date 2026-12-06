@@ -1,40 +1,54 @@
 {
   "service": "SSE GitBox",
-  "generatedAt": "2026-12-06T04:21:33.677207Z",
+  "generatedAt": "2026-12-06T05:05:10.151650Z",
   "endpoints": [
+    {
+      "method": "GET",
+      "path": "/api/auth/callback/sse",
+      "service": "SSE GitBox",
+      "description": "Complete SSE Accounts OAuth 2.1 PKCE callback and set encrypted login cookie.",
+      "protected": false
+    },
     {
       "method": "GET",
       "path": "/api/auth/github/callback",
       "service": "SSE GitBox",
-      "description": "Complete GitHub OAuth callback and save encrypted session cookie.",
+      "description": "Complete GitHub OAuth callback and open Repo Access Selector.",
       "protected": false
     },
     {
       "method": "GET",
       "path": "/api/auth/github/login",
       "service": "SSE GitBox",
-      "description": "Start optional GitHub OAuth sign-in flow with repo access.",
+      "description": "Start GitHub OAuth connection for logged-in users.",
       "protected": false
     },
     {
       "method": "POST",
       "path": "/api/auth/logout",
       "service": "SSE GitBox",
-      "description": "Disconnect GitHub account and clear the encrypted session cookie.",
+      "description": "Sign out of SSE GitBox or disconnect only the linked GitHub token.",
       "protected": false
     },
     {
       "method": "GET",
       "path": "/api/auth/me",
       "service": "SSE GitBox",
-      "description": "Return active GitHub session status and OAuth availability.",
+      "description": "Return SSE login state, connected GitHub account, and allowed org/repo policy.",
+      "protected": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/sse/login",
+      "service": "SSE GitBox",
+      "description": "Start SSE Accounts OAuth 2.1 PKCE sign-in flow.",
       "protected": false
     },
     {
       "method": "POST",
       "path": "/api/auth/token",
       "service": "SSE GitBox",
-      "description": "Verify a GitHub Personal Access Token and store it in an encrypted HttpOnly cookie.",
+      "description": "Verify a GitHub Personal Access Token and bind it to the logged-in session.",
       "protected": false
     },
     {
@@ -46,38 +60,73 @@
     },
     {
       "method": "GET",
+      "path": "/api/github/access",
+      "service": "SSE GitBox",
+      "description": "Read and update the logged-in user's Vercel-style allowed GitHub organisations and repositories.",
+      "protected": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/github/access",
+      "service": "SSE GitBox",
+      "description": "Read and update the logged-in user's Vercel-style allowed GitHub organisations and repositories.",
+      "protected": false
+    },
+    {
+      "method": "GET",
       "path": "/api/github/blob",
       "service": "SSE GitBox",
-      "description": "Download a raw GitHub blob (for ZIP packing or preview) and create Git blobs for uploads.",
+      "description": "Download raw GitHub blobs for ZIP packing (public/read) and upload Git blobs (write-guarded).",
       "protected": true
     },
     {
       "method": "POST",
       "path": "/api/github/blob",
       "service": "SSE GitBox",
-      "description": "Download a raw GitHub blob (for ZIP packing or preview) and create Git blobs for uploads.",
+      "description": "Download raw GitHub blobs for ZIP packing (public/read) and upload Git blobs (write-guarded).",
+      "protected": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/github/branch",
+      "service": "SSE GitBox",
+      "description": "Step 1 \u2014 Create or reset a working branch (default: sse-gitbox) from a base branch.",
       "protected": true
     },
     {
       "method": "POST",
       "path": "/api/github/commit",
       "service": "SSE GitBox",
-      "description": "Create a single atomic Git commit from uploaded blobs or file deletions on a GitHub branch.",
+      "description": "Step 3 / Direct Upload \u2014 Create a single atomic Git commit from uploaded blobs or file deletions.",
+      "protected": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/github/merge",
+      "service": "SSE GitBox",
+      "description": "Step 4 \u2014 Merge working branch (e.g. sse-gitbox) into base branch (e.g. main) and optionally delete it.",
       "protected": true
     },
     {
       "method": "GET",
       "path": "/api/github/repos",
       "service": "SSE GitBox",
-      "description": "List the connected user's personal and organisation GitHub repositories.",
-      "protected": true
+      "description": "List the logged-in user's personal and organisation repositories with write-allowlist status.",
+      "protected": false
     },
     {
       "method": "GET",
       "path": "/api/github/tree",
       "service": "SSE GitBox",
-      "description": "Load a GitHub repository's branches and full recursive file/folder tree.",
+      "description": "Load any public (or connected private) GitHub repo's branches and recursive file tree.",
       "protected": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/github/wipe",
+      "service": "SSE GitBox",
+      "description": "Step 2 \u2014 Delete all files (or a target folder) on a branch and push a clean delete commit.",
+      "protected": true
     },
     {
       "method": "GET",

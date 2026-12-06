@@ -1,4 +1,4 @@
-// @route-desc: Start optional GitHub OAuth sign-in flow with repo access.
+// @route-desc: Start GitHub OAuth connection for logged-in users.
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import {
@@ -6,7 +6,9 @@ import {
   encryptCookie,
   getAppBaseUrl,
   getCookieOptions,
+  getSseSession,
   isGitHubOAuthConfigured,
+  isSseOAuthConfigured,
 } from "@/lib/github-session";
 
 export const runtime = "nodejs";
@@ -14,6 +16,16 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const appBase = getAppBaseUrl();
+
+  if (isSseOAuthConfigured()) {
+    const sse = await getSseSession();
+    if (!sse) {
+      return NextResponse.redirect(
+        new URL("/sign-in?next=/", appBase)
+      );
+    }
+  }
+
   if (!isGitHubOAuthConfigured()) {
     return NextResponse.redirect(
       new URL(

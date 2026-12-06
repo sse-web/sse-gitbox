@@ -8,7 +8,7 @@ export function buildGitHubHeaders(
   const headers: Record<string, string> = {
     Accept: accept,
     "X-GitHub-Api-Version": GITHUB_API_VERSION,
-    "User-Agent": "SSE-GitBox/1.0",
+    "User-Agent": "SSE-GitBox/2.0",
   };
   if (token && token.trim()) {
     headers.Authorization = `Bearer ${token.trim()}`;
@@ -52,7 +52,7 @@ export async function readGitHubError(res: Response): Promise<string> {
     };
     const detail = j.errors?.map((e) => e.message).filter(Boolean).join("; ");
     if (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0") {
-      return "GitHub API rate limit reached (60/hr without login). Connect your GitHub account or token to unlock 5,000 requests/hr.";
+      return "GitHub API rate limit reached (60/hr without login). Sign in and connect GitHub to unlock 5,000 requests/hr.";
     }
     if (j.message && detail) return `${j.message} (${detail})`;
     if (j.message) return j.message;
@@ -66,13 +66,18 @@ export function isValidRepoSegment(val: string): boolean {
   return /^[a-zA-Z0-9._-]{1,100}$/.test(val.trim());
 }
 
-/**
- * Parses GitHub URLs or shorthand:
- * - https://github.com/owner/repo
- * - https://github.com/owner/repo/tree/branch/sub/folder
- * - https://github.com/owner/repo/blob/branch/path/to/file.ts
- * - owner/repo
- */
+export function isValidBranchName(val: string): boolean {
+  const b = val.trim();
+  if (!b || b.length > 120) return false;
+  if (b.startsWith("/") || b.endsWith("/") || b.endsWith(".lock")) return false;
+  if (b.includes("..") || /[\s~^:?*[\]\\]/.test(b)) return false;
+  return true;
+}
+
+export function isValidGitSha(val: string): boolean {
+  return /^([a-f0-9]{40}|[a-f0-9]{64})$/i.test(val.trim());
+}
+
 export function parseGitHubInput(raw: string): {
   owner: string;
   repo: string;
@@ -82,13 +87,11 @@ export function parseGitHubInput(raw: string): {
   const input = (raw || "").trim().replace(/\.git$/i, "").replace(/\/+$/, "");
   if (!input) return null;
 
-  // Shorthand "owner/repo"
   const shortMatch = input.match(/^([a-zA-Z0-9._-]+)\/([a-zA-Z0-9._-]+)$/);
   if (shortMatch) {
     return { owner: shortMatch[1], repo: shortMatch[2] };
   }
 
-  // Full URL
   try {
     const url = new URL(/^https?:\/\//i.test(input) ? input : `https://${input}`);
     if (!/(^|\.)github\.com$/i.test(url.hostname)) return null;
@@ -119,12 +122,11 @@ export function parseGitHubInput(raw: string): {
 }
 
 export function sanitizeRepoPath(raw: string): string {
-  const cleaned = (raw || "")
+  return (raw || "")
     .replace(/\\/g, "/")
     .replace(/^\/+|\/+$/g, "")
     .split("/")
     .map((s) => s.trim())
     .filter((s) => Boolean(s) && s !== "." && s !== "..")
     .join("/");
-  return cleaned;
 }

@@ -3,9 +3,9 @@ import "./globals.css";
 import { ThemeProvider } from "@/components/ThemeProvider";
 
 export const metadata: Metadata = {
-  title: "SSE GitBox — Selective GitHub ZIP Downloader & Folder Uploader",
+  title: "SSE GitBox — Selective GitHub ZIP Downloader & Safe Folder Uploader",
   description:
-    "Pick specific files or folders from any public or private GitHub repository and download them as a ZIP, or upload folders and ZIP archives in a single atomic commit.",
+    "Download specific files or folders from public GitHub repos as ZIP without login, or sign in to allow orgs/repos and safely replace or upload folders via sse-gitbox.",
 };
 
 export default function RootLayout({
