@@ -461,8 +461,6 @@ export function FolderUploader({
         ref={folderInputRef}
         type="file"
         multiple
-        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-        // @ts-expect-error webkitdirectory is supported in Chromium/Firefox/Safari
         webkitdirectory=""
         directory=""
         className="hidden"
