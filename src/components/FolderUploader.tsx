@@ -462,7 +462,6 @@ export function FolderUploader({
         type="file"
         multiple
         webkitdirectory=""
-        directory=""
         className="hidden"
         onChange={(e) => {
           handleFolderOrFilesSelected(e.target.files);
