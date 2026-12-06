@@ -1,0 +1,90 @@
+{
+  "service": "SSE GitBox",
+  "generatedAt": "2026-12-06T04:21:33.677207Z",
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/api/auth/github/callback",
+      "service": "SSE GitBox",
+      "description": "Complete GitHub OAuth callback and save encrypted session cookie.",
+      "protected": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/github/login",
+      "service": "SSE GitBox",
+      "description": "Start optional GitHub OAuth sign-in flow with repo access.",
+      "protected": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/logout",
+      "service": "SSE GitBox",
+      "description": "Disconnect GitHub account and clear the encrypted session cookie.",
+      "protected": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "service": "SSE GitBox",
+      "description": "Return active GitHub session status and OAuth availability.",
+      "protected": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/token",
+      "service": "SSE GitBox",
+      "description": "Verify a GitHub Personal Access Token and store it in an encrypted HttpOnly cookie.",
+      "protected": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/endpoints",
+      "service": "SSE GitBox",
+      "description": "Auto-discovered list of all SSE GitBox API URLs and HTTP methods.",
+      "protected": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/github/blob",
+      "service": "SSE GitBox",
+      "description": "Download a raw GitHub blob (for ZIP packing or preview) and create Git blobs for uploads.",
+      "protected": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/github/blob",
+      "service": "SSE GitBox",
+      "description": "Download a raw GitHub blob (for ZIP packing or preview) and create Git blobs for uploads.",
+      "protected": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/github/commit",
+      "service": "SSE GitBox",
+      "description": "Create a single atomic Git commit from uploaded blobs or file deletions on a GitHub branch.",
+      "protected": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/github/repos",
+      "service": "SSE GitBox",
+      "description": "List the connected user's personal and organisation GitHub repositories.",
+      "protected": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/github/tree",
+      "service": "SSE GitBox",
+      "description": "Load a GitHub repository's branches and full recursive file/folder tree.",
+      "protected": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/health",
+      "service": "SSE GitBox",
+      "description": "Health check endpoint for SSE GitBox.",
+      "protected": false
+    }
+  ]
+}

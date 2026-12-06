@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+:root {
+  --gb-bg: #070b14;
+  --gb-card: rgba(15, 23, 42, 0.8);
+  --gb-inset: rgba(9, 13, 27, 0.9);
+  --gb-border: rgba(148, 163, 184, 0.16);
+  --gb-text-primary: #f8fafc;
+  --gb-text-secondary: #cbd5e1;
+  --gb-text-muted: #94a3b8;
+}
+
+html.light {
+  --gb-bg: #f1f5f9;
+  --gb-card: rgba(255, 255, 255, 0.96);
+  --gb-inset: #f8fafc;
+  --gb-border: #e2e8f0;
+  --gb-text-primary: #0f172a;
+  --gb-text-secondary: #334155;
+  --gb-text-muted: #64748b;
+}
+
+html,
+body {
+  background-color: var(--gb-bg);
+  color: var(--gb-text-primary);
+  min-height: 100%;
+  overflow-x: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+}
+
+.gb-card {
+  background: var(--gb-card);
+  border: 1px solid var(--gb-border);
+  backdrop-filter: blur(12px);
+}
+
+.gb-inset {
+  background: var(--gb-inset);
+  border: 1px solid var(--gb-border);
+}
+
+.gb-input {
+  background: var(--gb-inset);
+  border: 1px solid var(--gb-border);
+  color: var(--gb-text-primary);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.gb-input:focus {
+  outline: none;
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
+}
+
+.gb-text-primary {
+  color: var(--gb-text-primary);
+}
+
+.gb-text-secondary {
+  color: var(--gb-text-secondary);
+}
+
+.gb-text-muted {
+  color: var(--gb-text-muted);
+}
