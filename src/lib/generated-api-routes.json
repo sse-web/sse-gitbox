@@ -1,6 +1,6 @@
 {
   "service": "SSE GitBox",
-  "generatedAt": "2026-12-10T08:24:13.128912Z",
+  "generatedAt": "2026-12-10T08:46:38.640Z",
   "endpoints": [
     {
       "method": "GET",
@@ -69,14 +69,14 @@
       "method": "POST",
       "path": "/api/github/branch",
       "service": "SSE GitBox",
-      "description": "Step 1 \u2014 Create or reset a working branch (default: sse-gitbox) from a base branch.",
+      "description": "Step 1 — Create or reset a working branch (default: sse-gitbox) from a base branch.",
       "protected": true
     },
     {
       "method": "POST",
       "path": "/api/github/commit",
       "service": "SSE GitBox",
-      "description": "Step 3 / Direct Upload \u2014 Create a single atomic Git commit from uploaded blobs or file deletions.",
+      "description": "Step 3 / Direct Upload — Create a single atomic Git commit from uploaded blobs or file deletions.",
       "protected": true
     },
     {
@@ -90,7 +90,7 @@
       "method": "POST",
       "path": "/api/github/merge",
       "service": "SSE GitBox",
-      "description": "Step 4 \u2014 Merge working branch (e.g. sse-gitbox) into base branch (e.g. main) and optionally delete it.",
+      "description": "Step 4 — Merge working branch (e.g. sse-gitbox) into base branch (e.g. main) and optionally delete it.",
       "protected": true
     },
     {
@@ -111,7 +111,7 @@
       "method": "POST",
       "path": "/api/github/wipe",
       "service": "SSE GitBox",
-      "description": "Step 2 \u2014 Delete all files (or a target folder) on a branch and push a clean delete commit.",
+      "description": "Step 2 — Delete all files (or a target folder) on a branch and push a clean delete commit.",
       "protected": true
     },
     {
