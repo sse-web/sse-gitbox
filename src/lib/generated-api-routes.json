@@ -1,89 +1,68 @@
 {
   "service": "SSE GitBox",
-  "generatedAt": "2026-12-06T05:05:10.151650Z",
+  "generatedAt": "2026-12-10T08:24:13.128912Z",
   "endpoints": [
     {
       "method": "GET",
       "path": "/api/auth/callback/sse",
       "service": "SSE GitBox",
-      "description": "Complete SSE Accounts OAuth 2.1 PKCE callback and set encrypted login cookie.",
+      "description": "Complete SSE Accounts OAuth 2.1 PKCE callback (handles silent auto-SSO gracefully).",
       "protected": false
     },
     {
       "method": "GET",
       "path": "/api/auth/github/callback",
       "service": "SSE GitBox",
-      "description": "Complete GitHub OAuth callback and open Repo Access Selector.",
+      "description": "Complete GitHub App authorization or installation setup redirect.",
       "protected": false
     },
     {
       "method": "GET",
       "path": "/api/auth/github/login",
       "service": "SSE GitBox",
-      "description": "Start GitHub OAuth connection for logged-in users.",
+      "description": "Start GitHub App User-to-Server authorization for logged-in users.",
       "protected": false
     },
     {
       "method": "POST",
       "path": "/api/auth/logout",
       "service": "SSE GitBox",
-      "description": "Sign out of SSE GitBox or disconnect only the linked GitHub token.",
+      "description": "Sign out of SSE GitBox (prevents immediate auto-SSO loop) or disconnect GitHub App.",
       "protected": false
     },
     {
       "method": "GET",
       "path": "/api/auth/me",
       "service": "SSE GitBox",
-      "description": "Return SSE login state, connected GitHub account, and allowed org/repo policy.",
+      "description": "Return SSE login state, silent auto-SSO eligibility, and GitHub App connection status.",
       "protected": false
     },
     {
       "method": "GET",
       "path": "/api/auth/sse/login",
       "service": "SSE GitBox",
-      "description": "Start SSE Accounts OAuth 2.1 PKCE sign-in flow.",
-      "protected": false
-    },
-    {
-      "method": "POST",
-      "path": "/api/auth/token",
-      "service": "SSE GitBox",
-      "description": "Verify a GitHub Personal Access Token and bind it to the logged-in session.",
+      "description": "Start SSE Accounts OAuth 2.1 PKCE login (supports silent=1 for automatic SSO).",
       "protected": false
     },
     {
       "method": "GET",
       "path": "/api/endpoints",
       "service": "SSE GitBox",
-      "description": "Auto-discovered list of all SSE GitBox API URLs and HTTP methods.",
-      "protected": false
-    },
-    {
-      "method": "GET",
-      "path": "/api/github/access",
-      "service": "SSE GitBox",
-      "description": "Read and update the logged-in user's Vercel-style allowed GitHub organisations and repositories.",
-      "protected": false
-    },
-    {
-      "method": "POST",
-      "path": "/api/github/access",
-      "service": "SSE GitBox",
-      "description": "Read and update the logged-in user's Vercel-style allowed GitHub organisations and repositories.",
+      "description": "Auto-discovered list of all SSE GitBox v3.0 API URLs and HTTP methods.",
       "protected": false
     },
     {
       "method": "GET",
       "path": "/api/github/blob",
       "service": "SSE GitBox",
-      "description": "Download raw GitHub blobs for ZIP packing (public/read) and upload Git blobs (write-guarded).",
+      "description": "Download raw blobs for ZIP/preview (public) and create Git blobs for uploads (GitHub App guarded).",
       "protected": true
     },
     {
       "method": "POST",
       "path": "/api/github/blob",
       "service": "SSE GitBox",
-      "description": "Download raw GitHub blobs for ZIP packing (public/read) and upload Git blobs (write-guarded).",
+      "description": "Download raw blobs for ZIP/preview (public) and create Git blobs for uploads (GitHub App guarded).",
       "protected": true
     },
     {
@@ -101,6 +80,13 @@
       "protected": true
     },
     {
+      "method": "GET",
+      "path": "/api/github/installations",
+      "service": "SSE GitBox",
+      "description": "List the logged-in user's GitHub App installations and granted repositories.",
+      "protected": false
+    },
+    {
       "method": "POST",
       "path": "/api/github/merge",
       "service": "SSE GitBox",
@@ -111,14 +97,14 @@
       "method": "GET",
       "path": "/api/github/repos",
       "service": "SSE GitBox",
-      "description": "List the logged-in user's personal and organisation repositories with write-allowlist status.",
+      "description": "List repositories granted to the SSE GitBox GitHub App across all installations.",
       "protected": false
     },
     {
       "method": "GET",
       "path": "/api/github/tree",
       "service": "SSE GitBox",
-      "description": "Load any public (or connected private) GitHub repo's branches and recursive file tree.",
+      "description": "Load branches and full recursive file tree for /repo/[owner]/[repo].",
       "protected": false
     },
     {

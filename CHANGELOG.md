@@ -6,45 +6,56 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.0.0] - 2026-12-10
+
+### Added
+- **GitHub App Integration (Replaces Access Tokens):**
+  - Added `src/lib/github-app.ts` supporting GitHub App User-to-Server OAuth, automatic refresh-token rotation, optional RSA-SHA256 App JWT installation verification, and direct GitHub installation/configuration links.
+  - Added `GET /api/github/installations` and updated `GET /api/github/repos` to list installations and only repositories authorized on the GitHub App.
+  - Updated `/api/auth/github/callback` to handle both OAuth authorization and GitHub App `setup_action` (`install` / `update`) redirects.
+- **Dedicated Obsidian File Manager (`/repo/[owner]/[repo]`):**
+  - Moved repository browsing out of `/` into `/repo/[owner]/[repo]` with URL-synced `?branch=` and `?path=` navigation.
+  - Redesigned `RepoFileManager` in a clean obsidian-black + royal-blue panel style with a collapsible nested folder tree sidebar (desktop sidebar + mobile drawer), compact `Name / Size / ...` table rows, Grid & List views, portal-rendered three-dot row action menus (`View Code`, `Download File` / `Download Folder ZIP`, `Copy Path`, and logged-in `Delete`), and a floating bottom ZIP selection bar.
+  - Added a quick `+ Open Repo` jump modal (`Ctrl+K`) in `TopNav`.
+- **Syntax-Highlighted Inline Code Viewer (`CodeViewerPanel` & `src/lib/syntax-highlight.ts`):**
+  - Integrated `highlight.js` with a balanced multi-line HTML splitter and custom Obsidian Dark / GitHub Light syntax color palettes so Python docstrings, TypeScript/JS, JSON, YAML, HTML, CSS, Markdown, and Shell files render with vivid line-numbered syntax coloring, word-wrap toggle, 1-click Copy, and native image preview.
+- **Automatic Silent SSO Login (`prompt=none`):**
+  - Added silent OIDC check (`/api/auth/sse/login?silent=1` + `AuthProvider`) so users already signed into **SSE Accounts** sign in automatically without interrupting anonymous visitors.
+- **Step-by-Step Upload & Delete Wizards:**
+  - Built `UploadWizard` with a visual progress stepper for **4-Step Clean Replace (`sse-gitbox` branch)** and **2-Step Direct Upload**.
+  - Built `DeleteWizard` with a dedicated **3-Step Delete** flow for selected files or folder/branch wipes.
+- **Dispatch-Only Auto Release Workflow (`.github/workflows/release.yml`):**
+  - Added manual `workflow_dispatch` release automation parsing the latest version and release notes from `CHANGELOG.md` with duplicate tag/release protection.
+
+### Changed
+- **Strict Public Download-Only Mode:** Hid all Upload, Delete, and GitHub App management UI from `/repo/[owner]/[repo]` until signed in; guests only see Browse, Colored Code Preview, and Download controls.
+- **Refined Home Launcher (`/`):** Fast Quick Open bar, recent repositories list, and logged-in GitHub App installations/repositories dashboard routing into `/repo/[owner]/[repo]`.
+- Updated `package.json` and `/api/endpoints` version to `3.0.0`.
+
+### Fixed
+- **Branch Dropdown Clipping / Z-Index Overlap:** Rebuilt `BranchDropdown` using React `createPortal(..., document.body)` with dynamic viewport-clamped fixed positioning and auto-flip so it never clips or renders behind sibling cards on mobile or desktop.
+
+### Removed
+- Removed Personal Access Token login (`/api/auth/token`, `ConnectGitHubModal`) and manual cookie-based allowlist (`/api/github/access`, `RepoAccessModal`), replacing them with native GitHub App installations.
+
+---
+
 ## [2.0.0] - 2026-12-06
 
 ### Added
-- **SSE Accounts Login Gate:** Added OAuth 2.1 PKCE sign-in (`/sign-in`, `/api/auth/sse/login`, `/api/auth/callback/sse`) stored in AES-256-GCM encrypted `HttpOnly` cookies. Public visitors can still browse and download ZIPs without logging in, while uploads, deletions, branch actions, and access settings require authentication (`401 LOGIN_REQUIRED`).
-- **Vercel-Style Organisation & Repository Access Control:** Added `RepoAccessModal` and `/api/github/access` (`GET`, `POST`) supporting three write-permission modes: **Selected Orgs & Repos**, **All Writable Repos**, and **Read-Only (Locked)**. Write access starts locked by default and is enforced server-side via `requireWriteGuard` (`403 REPO_NOT_ALLOWED`), with 1-tap **Allow Repo** and **Allow All in Org** actions inside the upload view.
-- **Step-by-Step Safe Clean-Replace (`sse-gitbox` Branch):**
-  - **Step 1 (`POST /api/github/branch`):** Create or reset working branch `sse-gitbox` from the active branch without touching `main`.
-- **Step 2 (`POST /api/github/wipe`):** Delete all existing files (or a scoped subfolder, with an optional toggle to preserve `.github/` workflows) in a dedicated delete commit.
-- **Step 3 (`POST /api/github/blob` + `POST /api/github/commit`):** Upload a local folder, extracted `.zip`, or selected files in one atomic commit while automatically removing the temporary `.gitbox-clean` marker.
-- **Step 4 (`POST /api/github/merge`):** Open a GitHub Pull Request (`sse-gitbox` → default branch) or merge directly with optional deletion of the `sse-gitbox` branch.
-- Added a **Run Steps 1 → 2 → 3 Automatically** action alongside manual step-by-step controls.
-- **Direct Upload Mode:** Kept a dedicated **Direct Upload** tab to push folders, `.zip` archives, or multiple files directly to any existing or new branch in one atomic commit without clearing untouched files.
-- **Selective Logout:** Updated `POST /api/auth/logout` to support disconnecting only GitHub or signing out completely.
- 
-### Changed
+- **SSE Accounts Login Gate:** OAuth 2.1 PKCE sign-in (`/sign-in`, `/api/auth/sse/login`, `/api/auth/callback/sse`) stored in AES-256-GCM encrypted `HttpOnly` cookies.
+- **Step-by-Step Safe Clean-Replace (`sse-gitbox` Branch):** Added `/api/github/branch`, `/api/github/wipe`, `/api/github/commit`, and `/api/github/merge`.
+- **Direct Upload Mode** and **Selective Logout**.
 
-- **Expanded Auto Route Finder:** Auto-discovers 19 endpoints across 17 route files via `scripts/scan-api-routes.mjs` and `GET /api/endpoints`.
-- **SHA-1 & SHA-256 Validation:** Updated Git SHA validation (`isValidGitSha`) to accept both 40-character SHA-1 and 64-character SHA-256 hashes.
-- **Delete Safety:** Selective file deletion in `RepoExplorer` now appears only when the repository is explicitly allowed in the user's access policy (`writeAllowed`).
+### Changed
+- Expanded Auto Route Finder and updated Git SHA validation to accept both SHA-1 and SHA-256 hashes.
 
 ### Fixed
-
-- **React 19 / TypeScript 5.8 Build Fix:** Removed the unused `@ts-expect-error` directive and non-standard `directory=""` attribute on the folder `<input webkitdirectory="">` in `src/components/FolderUploader.tsx`.
+- Removed unused `@ts-expect-error` directive and non-standard `directory=""` attribute in `FolderUploader.tsx`.
 
 ---
 
 ## [1.0.0] - 2026-12-06
 
 ### Added
-- **Selective GitHub File & Folder ZIP Downloader (`RepoExplorer`):**
-- Open any public or private repository via full GitHub URL (`/tree/branch/folder`, `/blob/...`) or `owner/repo` shorthand.
-- Tri-state recursive checkboxes for folders and files, full-repo filename search, branch switcher, code preview modal, and single-file download.
-- Parallel client-side ZIP packing (`jszip`) with live progress bar and optional parent-folder trimming.
-- **Folder & `.ZIP` Uploader (`FolderUploader`):**
-- Supports local folder selection (`webkitdirectory`), client-side `.zip` extraction (mobile-friendly for Android), and multi-file uploads.
-- Automatically skips `.git`, `node_modules`, `.next`, `__pycache__`, `.DS_Store`, and `Thumbs.db`.
-- Batched blob uploads (`POST /api/github/blob`) and single atomic commits (`POST /api/github/commit`) with empty-repo initialization, new-branch creation, and optional folder replacement.
-- **Zero-Database Encrypted GitHub Auth:** Connect via GitHub Personal Access Token (`POST /api/auth/token`) or GitHub OAuth (`/api/auth/github/login`, `/api/auth/github/callback`) with AES-256-GCM encrypted `HttpOnly` cookies, plus personal & organisation repository listing (`GET /api/github/repos`).
-- **SSE Ecosystem Integration & CI/CD:**
-- Auto Route Finder (`scripts/scan-api-routes.mjs`, `GET /api/endpoints`) and health check (`GET /api/health`).
-- Dark/Light theme toggle and `.github/workflows/vercel-deploy.yml` for `main`/Release production deploys and PR preview deployments.
-                          
+- Selective GitHub File & Folder ZIP Downloader (`jszip`), Folder & `.ZIP` Uploader, Auto Route Finder (`/api/endpoints`), Dark/Light theme, and Vercel GitHub Actions deployment workflow.

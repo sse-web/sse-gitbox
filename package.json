@@ -1,6 +1,6 @@
 {
   "name": "sse-gitbox-web",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "scripts": {
     "scan:routes": "node scripts/scan-api-routes.mjs",
@@ -13,9 +13,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "highlight.js": "^11.11.1",
     "jszip": "^3.10.2",
     "lucide-react": "^0.511.0",
-    "next": "^15.3.0",
+    "next": "^16.5.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "zod": "^4.0.0"

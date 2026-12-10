@@ -1,8 +1,9 @@
-// @route-desc: Start SSE Accounts OAuth 2.1 PKCE sign-in flow.
+// @route-desc: Start SSE Accounts OAuth 2.1 PKCE login (supports silent=1 for automatic SSO).
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import {
   SSE_OAUTH_STATE_COOKIE,
+  SSE_SSO_CHECKED_COOKIE,
   createPkcePair,
   encryptCookie,
   getAccountsBaseUrl,
@@ -18,10 +19,16 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const nextPath = sanitizeNextPath(searchParams.get("next"), "/");
+  const silent = searchParams.get("silent") === "1";
   const appBase = getAppBaseUrl();
   const clientId = getSseClientId();
 
   if (!clientId) {
+    if (silent) {
+      const res = NextResponse.redirect(new URL(nextPath, appBase));
+      res.cookies.set(SSE_SSO_CHECKED_COOKIE, "1", getCookieOptions(600));
+      return res;
+    }
     return NextResponse.redirect(
       new URL(
         `/sign-in?error=${encodeURIComponent(
@@ -44,6 +51,9 @@ export async function GET(req: Request) {
   authUrl.searchParams.set("state", state);
   authUrl.searchParams.set("code_challenge", challenge);
   authUrl.searchParams.set("code_challenge_method", "S256");
+  if (silent) {
+    authUrl.searchParams.set("prompt", "none");
+  }
 
   const res = NextResponse.redirect(authUrl.toString());
   res.cookies.set(
@@ -53,9 +63,13 @@ export async function GET(req: Request) {
       verifier,
       nextPath,
       redirectUri,
+      silent,
       createdAt: Date.now(),
     }),
     getCookieOptions(600)
   );
+  if (!silent) {
+    res.cookies.delete(SSE_SSO_CHECKED_COOKIE);
+  }
   return res;
 }

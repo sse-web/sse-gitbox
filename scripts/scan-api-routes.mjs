@@ -68,9 +68,7 @@ function isProtectedRoute(routePath, source) {
   if (PUBLIC_PREFIXES.some((p) => routePath === p || routePath.startsWith(p))) {
     return false;
   }
-  return /\brequireWriteGuard\b|\brequireAuthenticatedUser\b|\bgetGitHubSession\b/i.test(
-    source
-  );
+  return /\brequireWriteGuard\b|\bgetValidGitHubSession\b/i.test(source);
 }
 
 function scan() {

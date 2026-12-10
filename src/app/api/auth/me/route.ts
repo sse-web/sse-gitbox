@@ -1,10 +1,15 @@
-// @route-desc: Return SSE login state, connected GitHub account, and allowed org/repo policy.
+// @route-desc: Return SSE login state, silent auto-SSO eligibility, and GitHub App connection status.
 import { NextResponse } from "next/server";
+import {
+  getGitHubAppInstallUrl,
+  getGitHubAppSlug,
+  isGitHubAppConfigured,
+} from "@/lib/github-app";
 import {
   getAccountsBaseUrl,
   getAppBaseUrl,
-  getRepoAccessPolicy,
-  isGitHubOAuthConfigured,
+  hasRecentSsoCheck,
+  isAutoSsoEnabled,
   isSseOAuthConfigured,
   isUserLoggedIn,
 } from "@/lib/github-session";
@@ -14,18 +19,20 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const [{ loggedIn, sseSession, githubSession }, accessPolicy] =
-    await Promise.all([isUserLoggedIn(), getRepoAccessPolicy()]);
+  const [{ loggedIn, sseSession, githubSession }, checked] = await Promise.all([
+    isUserLoggedIn(),
+    hasRecentSsoCheck(),
+  ]);
 
   const payload: AuthStateResponse = {
     loggedIn,
+    autoSsoEligible: !loggedIn && isAutoSsoEnabled() && !checked,
     sseUser: sseSession?.user ?? null,
     githubUser: loggedIn ? githubSession?.user ?? null : null,
     sseOAuthConfigured: isSseOAuthConfigured(),
-    githubOAuthConfigured: isGitHubOAuthConfigured(),
-    accessPolicy: loggedIn
-      ? accessPolicy
-      : { mode: "none", allowedOrgs: [], allowedRepos: [], updatedAt: null },
+    githubAppConfigured: isGitHubAppConfigured(),
+    githubAppSlug: getGitHubAppSlug(),
+    githubAppInstallUrl: getGitHubAppInstallUrl(),
     accountsUrl: getAccountsBaseUrl(),
     appUrl: getAppBaseUrl(),
   };

@@ -1,4 +1,4 @@
-// @route-desc: Download raw GitHub blobs for ZIP packing (public/read) and upload Git blobs (write-guarded).
+// @route-desc: Download raw blobs for ZIP/preview (public) and create Git blobs for uploads (GitHub App guarded).
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {

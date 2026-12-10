@@ -74,7 +74,7 @@ export function discoverGitBoxEndpoints(): {
         const isProtected =
           !PUBLIC_PREFIXES.some(
             (p) => routePath === p || routePath.startsWith(p)
-          ) && /\brequireWriteGuard\b|\bgetGitHubSession\b/i.test(source);
+          ) && /\brequireWriteGuard\b|\bgetValidGitHubSession\b/i.test(source);
         for (const method of methods) {
           endpoints.push({
             method,

@@ -14,18 +14,15 @@ export interface GitHubUserSummary {
   name: string;
   avatarUrl: string | null;
   htmlUrl: string;
-  authMethod: "oauth" | "pat";
 }
 
-export type AccessPolicyMode = "none" | "selected" | "all";
-
-export interface RepoAccessPolicy {
-  mode: AccessPolicyMode;
-  /** GitHub org or personal logins where ALL repos are allowed (lowercased) */
-  allowedOrgs: string[];
-  /** Specific "owner/repo" slugs allowed (lowercased) */
-  allowedRepos: string[];
-  updatedAt: string | null;
+export interface GitHubInstallationSummary {
+  id: number;
+  accountLogin: string;
+  accountType: "User" | "Organization";
+  accountAvatar: string | null;
+  repositorySelection: "all" | "selected";
+  manageUrl: string;
 }
 
 export interface GitHubRepoSummary {
@@ -40,8 +37,9 @@ export interface GitHubRepoSummary {
   htmlUrl: string;
   updatedAt: string;
   pushedAt: string | null;
+  installationId: number;
   canPush: boolean;
-  writeAllowed: boolean;
+  appInstalled: boolean;
 }
 
 export interface GitTreeItem {
@@ -57,9 +55,11 @@ export interface RepoTreeResponse {
   repo: string;
   branch: string;
   defaultBranch: string;
+  description: string | null;
   private: boolean;
   canPush: boolean;
-  writeAllowed: boolean;
+  appInstalled: boolean;
+  installationManageUrl: string | null;
   truncated: boolean;
   commitSha: string | null;
   emptyRepo: boolean;
@@ -77,11 +77,13 @@ export interface StagedUploadFile {
 
 export interface AuthStateResponse {
   loggedIn: boolean;
+  autoSsoEligible: boolean;
   sseUser: SseUserSummary | null;
   githubUser: GitHubUserSummary | null;
   sseOAuthConfigured: boolean;
-  githubOAuthConfigured: boolean;
-  accessPolicy: RepoAccessPolicy;
+  githubAppConfigured: boolean;
+  githubAppSlug: string;
+  githubAppInstallUrl: string | null;
   accountsUrl: string;
   appUrl: string;
 }

@@ -1,17 +1,19 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import type {
-  GitHubUserSummary,
-  RepoAccessPolicy,
-  SseUserSummary,
-} from "./types";
+import {
+  checkRepoAppInstallation,
+  getGitHubAppClientId,
+  getGitHubAppClientSecret,
+  getGitHubAppInstallUrl,
+} from "./github-app";
+import type { GitHubUserSummary, SseUserSummary } from "./types";
 
 export const SSE_SESSION_COOKIE = "sse_gitbox_sse_session";
 export const SSE_OAUTH_STATE_COOKIE = "sse_gitbox_sse_state";
+export const SSE_SSO_CHECKED_COOKIE = "sse_gitbox_sso_checked";
 export const GH_SESSION_COOKIE = "sse_gitbox_gh_session";
 export const GH_OAUTH_STATE_COOKIE = "sse_gitbox_gh_state";
-export const ACCESS_POLICY_COOKIE = "sse_gitbox_access_policy";
 
 export const CLEAN_MARKER_PATH = ".gitbox-clean";
 
@@ -24,17 +26,12 @@ export interface StoredSseSession {
 
 export interface StoredGitHubSession {
   token: string;
+  refreshToken?: string | null;
+  tokenExpiresAt?: number | null;
   user: GitHubUserSummary;
   createdAt: number;
   expiresAt: number;
 }
-
-export const EMPTY_ACCESS_POLICY: RepoAccessPolicy = {
-  mode: "none",
-  allowedOrgs: [],
-  allowedRepos: [],
-  updatedAt: null,
-};
 
 function normalizeUrl(raw?: string | null): string {
   const cleaned = (raw || "").trim().replace(/\/+$/, "");
@@ -90,18 +87,16 @@ export function isSseOAuthConfigured(): boolean {
   return Boolean(getSseClientId());
 }
 
-export function isGitHubOAuthConfigured(): boolean {
-  return Boolean(
-    (process.env.GITHUB_CLIENT_ID || "").trim() &&
-      (process.env.GITHUB_CLIENT_SECRET || "").trim()
-  );
+export function isAutoSsoEnabled(): boolean {
+  if (!isSseOAuthConfigured()) return false;
+  return (process.env.NEXT_PUBLIC_AUTO_SSO || "true").trim().toLowerCase() !== "false";
 }
 
 function getEncryptionKey(): Buffer {
   const raw =
     (process.env.SESSION_SECRET || "").trim() ||
     getSseClientSecret() ||
-    (process.env.GITHUB_CLIENT_SECRET || "").trim() ||
+    getGitHubAppClientSecret() ||
     "sse-gitbox-dev-fallback-secret-change-in-production";
   return crypto.createHash("sha256").update(raw, "utf8").digest();
 }
@@ -164,55 +159,93 @@ export async function getSseSession(): Promise<StoredSseSession | null> {
   return parsed;
 }
 
-export async function getGitHubSession(): Promise<StoredGitHubSession | null> {
+export async function hasRecentSsoCheck(): Promise<boolean> {
   const jar = await cookies();
-  const raw = jar.get(GH_SESSION_COOKIE)?.value;
-  if (!raw) return null;
-  const parsed = decryptCookie<StoredGitHubSession>(raw);
-  if (!parsed?.token || !parsed?.user?.login) return null;
-  if (parsed.expiresAt && Date.now() >= parsed.expiresAt) return null;
-  return parsed;
-}
-
-export async function getRepoAccessPolicy(): Promise<RepoAccessPolicy> {
-  const jar = await cookies();
-  const raw = jar.get(ACCESS_POLICY_COOKIE)?.value;
-  if (!raw) return { ...EMPTY_ACCESS_POLICY };
-  const parsed = decryptCookie<RepoAccessPolicy>(raw);
-  if (!parsed || !["none", "selected", "all"].includes(parsed.mode)) {
-    return { ...EMPTY_ACCESS_POLICY };
-  }
-  return {
-    mode: parsed.mode,
-    allowedOrgs: Array.isArray(parsed.allowedOrgs)
-      ? parsed.allowedOrgs.map((o) => String(o).trim().toLowerCase()).filter(Boolean)
-      : [],
-    allowedRepos: Array.isArray(parsed.allowedRepos)
-      ? parsed.allowedRepos.map((r) => String(r).trim().toLowerCase()).filter(Boolean)
-      : [],
-    updatedAt: parsed.updatedAt || null,
-  };
-}
-
-export function isRepoAllowedByPolicy(
-  policy: RepoAccessPolicy,
-  owner: string,
-  repo: string
-): boolean {
-  if (policy.mode === "all") return true;
-  if (policy.mode === "none") return false;
-  const ownerLower = owner.trim().toLowerCase();
-  const fullLower = `${ownerLower}/${repo.trim().toLowerCase()}`;
-  return (
-    policy.allowedOrgs.includes(ownerLower) ||
-    policy.allowedRepos.includes(fullLower)
-  );
+  return Boolean(jar.get(SSE_SSO_CHECKED_COOKIE)?.value);
 }
 
 /**
- * Returns true if the visitor has completed login (SSE Accounts if configured,
- * or GitHub session if SSE OAuth env vars are not set yet).
+ * Refreshes an expiring GitHub App user-to-server token automatically when a
+ * refresh_token is present (GitHub App user tokens expire after 8 hours by default).
  */
+async function refreshGitHubUserToken(
+  session: StoredGitHubSession
+): Promise<StoredGitHubSession | null> {
+  if (!session.refreshToken) return null;
+  const clientId = getGitHubAppClientId();
+  const clientSecret = getGitHubAppClientSecret();
+  if (!clientId || !clientSecret) return null;
+
+  try {
+    const res = await fetch("https://github.com/login/oauth/access_token", {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        client_id: clientId,
+        client_secret: clientSecret,
+        grant_type: "refresh_token",
+        refresh_token: session.refreshToken,
+      }),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      access_token?: string;
+      refresh_token?: string;
+      expires_in?: number;
+    };
+    if (!data.access_token) return null;
+
+    return {
+      ...session,
+      token: data.access_token,
+      refreshToken: data.refresh_token || session.refreshToken,
+      tokenExpiresAt: data.expires_in
+        ? Date.now() + Number(data.expires_in) * 1000
+        : null,
+      expiresAt: Date.now() + 1000 * 60 * 60 * 24 * 30,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function getValidGitHubSession(): Promise<StoredGitHubSession | null> {
+  const jar = await cookies();
+  const raw = jar.get(GH_SESSION_COOKIE)?.value;
+  if (!raw) return null;
+  let session = decryptCookie<StoredGitHubSession>(raw);
+  if (!session?.token || !session?.user?.login) return null;
+  if (session.expiresAt && Date.now() >= session.expiresAt) return null;
+
+  // Auto-refresh GitHub App user token if within 2 minutes of expiry
+  if (
+    session.tokenExpiresAt &&
+    Date.now() >= session.tokenExpiresAt - 120_000
+  ) {
+    const refreshed = await refreshGitHubUserToken(session);
+    if (!refreshed) {
+      if (Date.now() >= session.tokenExpiresAt) return null;
+      return session;
+    }
+    session = refreshed;
+    try {
+      jar.set(
+        GH_SESSION_COOKIE,
+        encryptCookie(session),
+        getCookieOptions(60 * 60 * 24 * 30)
+      );
+    } catch {
+      // Server Components cannot mutate cookies; Route Handlers persist it
+    }
+  }
+
+  return session;
+}
+
 export async function isUserLoggedIn(): Promise<{
   loggedIn: boolean;
   sseSession: StoredSseSession | null;
@@ -220,7 +253,7 @@ export async function isUserLoggedIn(): Promise<{
 }> {
   const [sseSession, githubSession] = await Promise.all([
     getSseSession(),
-    getGitHubSession(),
+    getValidGitHubSession(),
   ]);
   const loggedIn = isSseOAuthConfigured()
     ? Boolean(sseSession)
@@ -228,11 +261,6 @@ export async function isUserLoggedIn(): Promise<{
   return { loggedIn, sseSession, githubSession };
 }
 
-/**
- * Used by read-only download routes (/api/github/tree, GET /api/github/blob).
- * Anonymous visitors can download from public repos; logged-in users with GitHub
- * connected can also read their private repos.
- */
 export async function resolveReadToken(): Promise<string | null> {
   const { loggedIn, githubSession } = await isUserLoggedIn();
   if (loggedIn && githubSession?.token) return githubSession.token;
@@ -241,7 +269,7 @@ export async function resolveReadToken(): Promise<string | null> {
 }
 
 /**
- * Enforces Login + GitHub Connection + Vercel-style Org/Repo Allowlist
+ * Enforces Login + GitHub App Authorization + GitHub App Installation on `owner/repo`
  * on every mutating endpoint (Branch, Wipe, Blob Upload, Commit, Merge).
  */
 export async function requireWriteGuard(
@@ -253,7 +281,7 @@ export async function requireWriteGuard(
       token: string;
       githubUser: GitHubUserSummary;
       sseUser: SseUserSummary | null;
-      policy: RepoAccessPolicy;
+      installationId: number | null;
     }
   | { ok: false; response: NextResponse }
 > {
@@ -265,7 +293,7 @@ export async function requireWriteGuard(
       response: NextResponse.json(
         {
           error:
-            "Login required. Public visitors can download files, but uploading and deleting require signing in first.",
+            "Sign in required. Visitors can browse and download ZIPs publicly, while uploading and deleting require signing in.",
           code: "LOGIN_REQUIRED",
         },
         { status: 401, headers: { "Cache-Control": "no-store" } }
@@ -278,25 +306,27 @@ export async function requireWriteGuard(
       ok: false,
       response: NextResponse.json(
         {
-          error:
-            "Connect your GitHub account or Personal Access Token to push changes.",
-          code: "GITHUB_REQUIRED",
+          error: "Connect the SSE GitBox GitHub App to upload or delete files.",
+          code: "GITHUB_APP_CONNECT_REQUIRED",
         },
         { status: 401, headers: { "Cache-Control": "no-store" } }
       ),
     };
   }
 
-  const policy = await getRepoAccessPolicy();
-  if (!isRepoAllowedByPolicy(policy, owner, repo)) {
+  const installCheck = await checkRepoAppInstallation(
+    githubSession.token,
+    owner,
+    repo
+  );
+  if (!installCheck.installed) {
     return {
       ok: false,
       response: NextResponse.json(
         {
-          error: `Write access to "${owner}/${repo}" is not enabled yet. Allow this repository or the "${owner}" organisation in Repo Access Settings first.`,
-          code: "REPO_NOT_ALLOWED",
-          owner,
-          repo,
+          error: `The SSE GitBox GitHub App is not installed on "${owner}/${repo}". Install or grant access to this repository on GitHub first.`,
+          code: "GITHUB_APP_NOT_INSTALLED",
+          installUrl: installCheck.manageUrl || getGitHubAppInstallUrl(),
         },
         { status: 403, headers: { "Cache-Control": "no-store" } }
       ),
@@ -308,6 +338,6 @@ export async function requireWriteGuard(
     token: githubSession.token,
     githubUser: githubSession.user,
     sseUser: sseSession?.user ?? null,
-    policy,
+    installationId: installCheck.installationId,
   };
 }

@@ -1,11 +1,11 @@
-# SSE GitBox v2.0 (`sse-gitbox-web`)
+# SSE GitBox v3.0 (`sse-gitbox-web`)
 
-- **Public Download Without Login:** Anyone can open public GitHub repositories, preview files, tick specific files or whole folders, and download a `.zip` archive immediately.
-- **SSE Accounts Login Gate:** Upload, Delete, Branch Creation, and Repo Access settings require signing in with **SSE Accounts** (`https://sse-account.vercel.app`).
-- **Vercel-Style Allowed Orgs & Repos Control:** After signing in and connecting GitHub, users explicitly choose which GitHub **Organisations** (`sse-web`, `sse-bots`, etc.) or **Specific Repositories** are allowed for write/delete operations. Every write API enforces this allowlist server-side.
-- **Step-by-Step Safe Clean-Replace (`sse-gitbox` Branch):**
-  1. Create (or reset) branch `sse-gitbox` from your base branch (`main`).
-  2. Delete all existing files on `sse-gitbox` and push a dedicated delete commit.
-  3. Upload your new local folder or extracted `.zip` archive and push a clean atomic upload commit.
-  4. Open a Pull Request (`sse-gitbox` → `main`) or merge directly from SSE GitBox.
-- **Direct Upload Mode:** Users can also upload folders, `.zip` archives, or multiple files directly to any allowed branch in a single atomic commit.
+Modern GitHub File Manager, Selective ZIP Downloader, and GitHub App Stepwise Uploader/Deleter for the **SSE Ecosystem**:
+
+- **GitHub App Integration (No PATs):** Replaces manual Personal Access Tokens with a full **GitHub App** (User-to-Server OAuth with automatic token refresh + Installation repository scoping managed directly on GitHub, just like Vercel).
+- **Dedicated File Manager (`/repo/[owner]/[repo]`):** Fast home launcher routes directly into a rich file manager with a collapsible folder tree sidebar, List & Grid views, syntax-clean code preview, full-repo search, branch switcher, and selective multi-file/folder ZIP downloads.
+- **Public Download Only + Automatic Login:** Anonymous visitors only see file browsing, preview, and ZIP downloads (zero upload or delete controls). Users already signed into **SSE Accounts** are automatically signed in via silent OIDC (`prompt=none`) on arrival.
+- **Guided Step-by-Step Upload & Delete Wizards:**
+  - **4-Step Clean Replace (`sse-gitbox` branch):** Step 1 Create Branch → Step 2 Delete Old Files & Commit → Step 3 Upload Folder / `.ZIP` & Commit → Step 4 Open PR or Merge.
+  - **2-Step Direct Upload:** Step 1 Pick Folder / `.ZIP` / Files → Step 2 Target Branch & Atomic Commit.
+  - **3-Step Delete Wizard:** Step 1 Pick Files/Folder/Repo Wipe → Step 2 Choose Branch (`sse-gitbox` or current) → Step 3 Confirm & Push Delete Commit.

@@ -1,9 +1,10 @@
-// @route-desc: Complete SSE Accounts OAuth 2.1 PKCE callback and set encrypted login cookie.
+// @route-desc: Complete SSE Accounts OAuth 2.1 PKCE callback (handles silent auto-SSO gracefully).
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import {
   SSE_OAUTH_STATE_COOKIE,
   SSE_SESSION_COOKIE,
+  SSE_SSO_CHECKED_COOKIE,
   decryptCookie,
   encryptCookie,
   getAccountsBaseUrl,
@@ -23,6 +24,7 @@ interface SseStatePayload {
   verifier: string;
   nextPath: string;
   redirectUri?: string;
+  silent?: boolean;
 }
 
 export async function GET(req: Request) {
@@ -32,7 +34,22 @@ export async function GET(req: Request) {
   const state = searchParams.get("state");
   const oauthError = searchParams.get("error");
 
+  const jar = await cookies();
+  const rawState = jar.get(SSE_OAUTH_STATE_COOKIE)?.value;
+  const saved = rawState ? decryptCookie<SseStatePayload>(rawState) : null;
+  const target = sanitizeNextPath(saved?.nextPath, "/");
+
+  const silentReturn = () => {
+    const res = NextResponse.redirect(new URL(target, appBase));
+    res.cookies.delete(SSE_OAUTH_STATE_COOKIE);
+    res.cookies.set(SSE_SSO_CHECKED_COOKIE, "1", getCookieOptions(600));
+    return res;
+  };
+
   const fail = (msg: string) => {
+    if (saved?.silent) {
+      return silentReturn();
+    }
     const res = NextResponse.redirect(
       new URL(`/sign-in?error=${encodeURIComponent(msg)}`, appBase)
     );
@@ -41,6 +58,9 @@ export async function GET(req: Request) {
   };
 
   if (oauthError) {
+    if (saved?.silent) {
+      return silentReturn();
+    }
     return fail(
       searchParams.get("error_description") ||
         `SSE Accounts sign-in cancelled (${oauthError}).`
@@ -50,9 +70,6 @@ export async function GET(req: Request) {
     return fail("Missing authorization code or state from SSE Accounts.");
   }
 
-  const jar = await cookies();
-  const rawState = jar.get(SSE_OAUTH_STATE_COOKIE)?.value;
-  const saved = rawState ? decryptCookie<SseStatePayload>(rawState) : null;
   if (!saved || saved.state !== state) {
     return fail("Sign-in session expired. Please try again.");
   }
@@ -143,9 +160,9 @@ export async function GET(req: Request) {
     expiresAt: Date.now() + 1000 * 60 * 60 * 24 * 30,
   };
 
-  const target = sanitizeNextPath(saved.nextPath, "/");
   const res = NextResponse.redirect(new URL(target, appBase));
   res.cookies.delete(SSE_OAUTH_STATE_COOKIE);
+  res.cookies.delete(SSE_SSO_CHECKED_COOKIE);
   res.cookies.set(
     SSE_SESSION_COOKIE,
     encryptCookie(session),

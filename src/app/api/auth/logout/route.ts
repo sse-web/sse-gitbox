@@ -1,9 +1,10 @@
-// @route-desc: Sign out of SSE GitBox or disconnect only the linked GitHub token.
+// @route-desc: Sign out of SSE GitBox (prevents immediate auto-SSO loop) or disconnect GitHub App.
 import { NextResponse } from "next/server";
 import {
-  ACCESS_POLICY_COOKIE,
   GH_SESSION_COOKIE,
   SSE_SESSION_COOKIE,
+  SSE_SSO_CHECKED_COOKIE,
+  getCookieOptions,
 } from "@/lib/github-session";
 
 export const runtime = "nodejs";
@@ -28,9 +29,10 @@ export async function POST(req: Request) {
     { headers: { "Cache-Control": "no-store" } }
   );
   res.cookies.set(GH_SESSION_COOKIE, "", clearOpts);
-  res.cookies.set(ACCESS_POLICY_COOKIE, "", clearOpts);
   if (target === "all") {
     res.cookies.set(SSE_SESSION_COOKIE, "", clearOpts);
+    // Prevent silent auto-SSO from logging the user right back in after manual sign-out
+    res.cookies.set(SSE_SSO_CHECKED_COOKIE, "logout", getCookieOptions(60 * 60 * 24));
   }
   return res;
 }

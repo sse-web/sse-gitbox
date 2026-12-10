@@ -8,7 +8,7 @@ export function buildGitHubHeaders(
   const headers: Record<string, string> = {
     Accept: accept,
     "X-GitHub-Api-Version": GITHUB_API_VERSION,
-    "User-Agent": "SSE-GitBox/2.0",
+    "User-Agent": "SSE-GitBox/3.0",
   };
   if (token && token.trim()) {
     headers.Authorization = `Bearer ${token.trim()}`;
@@ -52,7 +52,7 @@ export async function readGitHubError(res: Response): Promise<string> {
     };
     const detail = j.errors?.map((e) => e.message).filter(Boolean).join("; ");
     if (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0") {
-      return "GitHub API rate limit reached (60/hr without login). Sign in and connect GitHub to unlock 5,000 requests/hr.";
+      return "GitHub API rate limit reached (60/hr without sign-in). Sign in and connect the SSE GitBox GitHub App to unlock 5,000 requests/hr.";
     }
     if (j.message && detail) return `${j.message} (${detail})`;
     if (j.message) return j.message;

@@ -1,16 +1,12 @@
-// @route-desc: Load any public (or connected private) GitHub repo's branches and recursive file tree.
+// @route-desc: Load branches and full recursive file tree for /repo/[owner]/[repo].
 import { NextResponse } from "next/server";
 import {
   ghFetch,
   isValidRepoSegment,
   readGitHubError,
 } from "@/lib/github-api";
-import {
-  getRepoAccessPolicy,
-  isRepoAllowedByPolicy,
-  isUserLoggedIn,
-  resolveReadToken,
-} from "@/lib/github-session";
+import { checkRepoAppInstallation } from "@/lib/github-app";
+import { isUserLoggedIn, resolveReadToken } from "@/lib/github-session";
 import type { GitTreeItem, RepoTreeResponse } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -29,10 +25,9 @@ export async function GET(req: Request) {
     );
   }
 
-  const [token, { loggedIn, githubSession }, policy] = await Promise.all([
+  const [token, { loggedIn, githubSession }] = await Promise.all([
     resolveReadToken(),
     isUserLoggedIn(),
-    getRepoAccessPolicy(),
   ]);
 
   const repoRes = await ghFetch(`/repos/${owner}/${repo}`, { token });
@@ -40,7 +35,7 @@ export async function GET(req: Request) {
     const err = await readGitHubError(repoRes);
     const hint =
       repoRes.status === 404 && !token
-        ? " If this is a private repo, sign in and connect your GitHub account first."
+        ? " If this is a private repository, sign in and install the SSE GitBox GitHub App on it first."
         : "";
     return NextResponse.json(
       { error: `${err}${hint}` },
@@ -50,17 +45,26 @@ export async function GET(req: Request) {
 
   const repoMeta = (await repoRes.json()) as {
     default_branch?: string;
+    description?: string | null;
     private?: boolean;
     permissions?: { push?: boolean; admin?: boolean };
   };
 
   const defaultBranch = repoMeta.default_branch || "main";
   const branch = requestedBranch || defaultBranch;
+
   const canPush =
     loggedIn &&
     Boolean(githubSession?.token) &&
     Boolean(repoMeta.permissions?.push || repoMeta.permissions?.admin);
-  const writeAllowed = canPush && isRepoAllowedByPolicy(policy, owner, repo);
+
+  let appInstalled = false;
+  let installationManageUrl: string | null = null;
+  if (loggedIn && githubSession?.token) {
+    const inst = await checkRepoAppInstallation(githubSession.token, owner, repo);
+    appInstalled = inst.installed;
+    installationManageUrl = inst.manageUrl;
+  }
 
   const branchesRes = await ghFetch(
     `/repos/${owner}/${repo}/branches?per_page=100`,
@@ -78,9 +82,11 @@ export async function GET(req: Request) {
       repo,
       branch: defaultBranch,
       defaultBranch,
+      description: repoMeta.description || null,
       private: Boolean(repoMeta.private),
       canPush,
-      writeAllowed,
+      appInstalled,
+      installationManageUrl,
       truncated: false,
       commitSha: null,
       emptyRepo: true,
@@ -150,9 +156,11 @@ export async function GET(req: Request) {
     repo,
     branch: activeBranch,
     defaultBranch,
+    description: repoMeta.description || null,
     private: Boolean(repoMeta.private),
     canPush,
-    writeAllowed,
+    appInstalled,
+    installationManageUrl,
     truncated: Boolean(treeJson.truncated),
     commitSha,
     emptyRepo: false,
