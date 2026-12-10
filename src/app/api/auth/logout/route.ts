@@ -1,10 +1,12 @@
-// @route-desc: Sign out of SSE GitBox (prevents immediate auto-SSO loop) or disconnect GitHub App.
+// @route-desc: Sign out of SSE GitBox (preserves MongoDB GitHub link) or explicitly disconnect GitHub App.
 import { NextResponse } from "next/server";
 import {
   GH_SESSION_COOKIE,
   SSE_SESSION_COOKIE,
   SSE_SSO_CHECKED_COOKIE,
   getCookieOptions,
+  getSseSession,
+  removePersistedGitHubConnection,
 } from "@/lib/github-session";
 
 export const runtime = "nodejs";
@@ -15,6 +17,14 @@ export async function POST(req: Request) {
     target?: "all" | "github";
   };
   const target = body?.target === "github" ? "github" : "all";
+
+  // Only remove the saved MongoDB GitHub App link when the user explicitly clicks "Disconnect GitHub App"
+  if (target === "github") {
+    const sseSession = await getSseSession();
+    if (sseSession?.user?.sub) {
+      await removePersistedGitHubConnection(sseSession.user.sub);
+    }
+  }
 
   const clearOpts = {
     httpOnly: true,

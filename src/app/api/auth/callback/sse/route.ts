@@ -1,7 +1,8 @@
-// @route-desc: Complete SSE Accounts OAuth 2.1 PKCE callback (handles silent auto-SSO gracefully).
+// @route-desc: Complete SSE Accounts OAuth 2.1 PKCE callback and auto-restore saved GitHub App link from MongoDB.
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import {
+  GH_SESSION_COOKIE,
   SSE_OAUTH_STATE_COOKIE,
   SSE_SESSION_COOKIE,
   SSE_SSO_CHECKED_COOKIE,
@@ -12,6 +13,7 @@ import {
   getCookieOptions,
   getSseClientId,
   getSseClientSecret,
+  restoreGitHubSessionFromDb,
   sanitizeNextPath,
   type StoredSseSession,
 } from "@/lib/github-session";
@@ -160,6 +162,9 @@ export async function GET(req: Request) {
     expiresAt: Date.now() + 1000 * 60 * 60 * 24 * 30,
   };
 
+  // Auto-restore this user's previously connected GitHub App installation from MongoDB
+  const restoredGitHub = await restoreGitHubSessionFromDb(sub, email);
+
   const res = NextResponse.redirect(new URL(target, appBase));
   res.cookies.delete(SSE_OAUTH_STATE_COOKIE);
   res.cookies.delete(SSE_SSO_CHECKED_COOKIE);
@@ -168,5 +173,12 @@ export async function GET(req: Request) {
     encryptCookie(session),
     getCookieOptions(60 * 60 * 24 * 30)
   );
+  if (restoredGitHub) {
+    res.cookies.set(
+      GH_SESSION_COOKIE,
+      encryptCookie(restoredGitHub),
+      getCookieOptions(60 * 60 * 24 * 30)
+    );
+  }
   return res;
 }

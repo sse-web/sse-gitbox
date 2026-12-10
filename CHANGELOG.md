@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.1.0] - 2026-12-10
+
+### Added
+- **MongoDB Persistence for GitHub App Installations (`src/lib/mongodb.ts`, `src/lib/github-installation-store.ts`):**
+  - Persists each user's AES-256-GCM encrypted GitHub App access/refresh tokens and installation metadata in MongoDB (`github_installations` collection) linked to their SSE Account ID.
+  - Added lazy, build-safe MongoDB connection pooling via `@vercel/functions` (`attachDatabasePool`) with automatic fallback to cookie-only mode when `MONGODB_URI` is not set.
+  - Added `serverExternalPackages: ["mongodb"]` in `next.config.ts`.
+
+### Changed
+- **Automatic GitHub App Re-Hydration (`src/app/api/auth/callback/sse/route.ts`, `src/lib/github-session.ts`):**
+  - Signing back in via SSE Accounts or opening SSE GitBox on a new device automatically restores and rotates the saved GitHub App connection from MongoDB so users do not need to reconnect GitHub repeatedly.
+  - Synced active installation lists to MongoDB on `/api/auth/github/callback`, `/api/github/installations`, and `/api/github/repos`.
+  - Updated `POST /api/auth/logout` so regular **Sign Out** preserves the saved MongoDB GitHub App link for future logins, while **Disconnect GitHub App** removes the stored database record cleanly.
+  - Updated `/api/health` to verify MongoDB connectivity (`"db": "connected"` / `"not_configured"`).
+  - Updated `package.json`, `/api/endpoints`, `/api/health`, and GitHub `User-Agent` version to `3.1.0`.
+
+---
+
 ## [3.0.0] - 2026-12-10
 
 ### Added

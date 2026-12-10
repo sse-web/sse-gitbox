@@ -7,7 +7,16 @@ import {
   getGitHubAppClientSecret,
   getGitHubAppInstallUrl,
 } from "./github-app";
-import type { GitHubUserSummary, SseUserSummary } from "./types";
+import {
+  deleteGitHubInstallationRecord,
+  loadGitHubInstallationRecord,
+  saveGitHubInstallationRecord,
+} from "./github-installation-store";
+import type {
+  GitHubInstallationSummary,
+  GitHubUserSummary,
+  SseUserSummary,
+} from "./types";
 
 export const SSE_SESSION_COOKIE = "sse_gitbox_sse_session";
 export const SSE_OAUTH_STATE_COOKIE = "sse_gitbox_sse_state";
@@ -89,7 +98,9 @@ export function isSseOAuthConfigured(): boolean {
 
 export function isAutoSsoEnabled(): boolean {
   if (!isSseOAuthConfigured()) return false;
-  return (process.env.NEXT_PUBLIC_AUTO_SSO || "true").trim().toLowerCase() !== "false";
+  return (
+    (process.env.NEXT_PUBLIC_AUTO_SSO || "true").trim().toLowerCase() !== "false"
+  );
 }
 
 function getEncryptionKey(): Buffer {
@@ -118,7 +129,11 @@ export function decryptCookie<T>(raw: string): T | null {
     const iv = buf.subarray(0, 12);
     const tag = buf.subarray(12, 28);
     const data = buf.subarray(28);
-    const decipher = crypto.createDecipheriv("aes-256-gcm", getEncryptionKey(), iv);
+    const decipher = crypto.createDecipheriv(
+      "aes-256-gcm",
+      getEncryptionKey(),
+      iv
+    );
     decipher.setAuthTag(tag);
     const out = Buffer.concat([decipher.update(data), decipher.final()]);
     return JSON.parse(out.toString("utf8")) as T;
@@ -126,6 +141,11 @@ export function decryptCookie<T>(raw: string): T | null {
     return null;
   }
 }
+
+const sessionCryptoCodec = {
+  encrypt: encryptCookie,
+  decrypt: decryptCookie,
+};
 
 export function createPkcePair(): { verifier: string; challenge: string } {
   const verifier = crypto.randomBytes(32).toString("base64url");
@@ -213,15 +233,54 @@ async function refreshGitHubUserToken(
   }
 }
 
-export async function getValidGitHubSession(): Promise<StoredGitHubSession | null> {
-  const jar = await cookies();
-  const raw = jar.get(GH_SESSION_COOKIE)?.value;
-  if (!raw) return null;
-  let session = decryptCookie<StoredGitHubSession>(raw);
-  if (!session?.token || !session?.user?.login) return null;
-  if (session.expiresAt && Date.now() >= session.expiresAt) return null;
+export async function persistGitHubConnectionForUser(params: {
+  sseUserId: string;
+  sseEmail?: string | null;
+  session: StoredGitHubSession;
+  installationId?: number | null;
+  installations?: GitHubInstallationSummary[];
+}): Promise<void> {
+  await saveGitHubInstallationRecord(
+    {
+      sseUserId: params.sseUserId,
+      sseEmail: params.sseEmail,
+      token: params.session.token,
+      refreshToken: params.session.refreshToken ?? null,
+      tokenExpiresAt: params.session.tokenExpiresAt ?? null,
+      user: params.session.user,
+      installationId: params.installationId ?? null,
+      installations: params.installations,
+    },
+    sessionCryptoCodec
+  );
+}
 
-  // Auto-refresh GitHub App user token if within 2 minutes of expiry
+export async function removePersistedGitHubConnection(
+  sseUserId: string
+): Promise<void> {
+  await deleteGitHubInstallationRecord(sseUserId);
+}
+
+/**
+ * Restores a user's saved GitHub App connection from MongoDB (refreshing its
+ * token if expired) so logging in on any device skips reconnecting GitHub.
+ */
+export async function restoreGitHubSessionFromDb(
+  sseUserId: string,
+  sseEmail?: string | null
+): Promise<StoredGitHubSession | null> {
+  const saved = await loadGitHubInstallationRecord(sseUserId, sessionCryptoCodec);
+  if (!saved) return null;
+
+  let session: StoredGitHubSession = {
+    token: saved.token,
+    refreshToken: saved.refreshToken,
+    tokenExpiresAt: saved.tokenExpiresAt,
+    user: saved.user,
+    createdAt: saved.updatedAt,
+    expiresAt: Date.now() + 1000 * 60 * 60 * 24 * 30,
+  };
+
   if (
     session.tokenExpiresAt &&
     Date.now() >= session.tokenExpiresAt - 120_000
@@ -232,15 +291,100 @@ export async function getValidGitHubSession(): Promise<StoredGitHubSession | nul
       return session;
     }
     session = refreshed;
-    try {
-      jar.set(
-        GH_SESSION_COOKIE,
-        encryptCookie(session),
-        getCookieOptions(60 * 60 * 24 * 30)
-      );
-    } catch {
-      // Server Components cannot mutate cookies; Route Handlers persist it
+    await persistGitHubConnectionForUser({
+      sseUserId,
+      sseEmail,
+      session,
+    });
+  }
+
+  return session;
+}
+
+export async function getValidGitHubSession(
+  sseSessionOverride?: StoredSseSession | null
+): Promise<StoredGitHubSession | null> {
+  const jar = await cookies();
+  const raw = jar.get(GH_SESSION_COOKIE)?.value;
+  const sseSession =
+    sseSessionOverride !== undefined ? sseSessionOverride : await getSseSession();
+
+  let session = raw ? decryptCookie<StoredGitHubSession>(raw) : null;
+  if (session && session.expiresAt && Date.now() >= session.expiresAt) {
+    session = null;
+  }
+
+  // Hydrate automatically from MongoDB when cookie is absent (fresh login / new device)
+  if (!session && sseSession?.user?.sub) {
+    const restored = await restoreGitHubSessionFromDb(
+      sseSession.user.sub,
+      sseSession.user.email
+    );
+    if (restored) {
+      try {
+        jar.set(
+          GH_SESSION_COOKIE,
+          encryptCookie(restored),
+          getCookieOptions(60 * 60 * 24 * 30)
+        );
+      } catch {
+        // Server Components cannot mutate cookies; Route Handlers persist it
+      }
+      return restored;
     }
+    return null;
+  }
+
+  if (!session?.token || !session?.user?.login) return null;
+
+  // Auto-refresh GitHub App user token if within 2 minutes of expiry
+  if (
+    session.tokenExpiresAt &&
+    Date.now() >= session.tokenExpiresAt - 120_000
+  ) {
+    const refreshed = await refreshGitHubUserToken(session);
+    if (refreshed) {
+      session = refreshed;
+      if (sseSession?.user?.sub) {
+        await persistGitHubConnectionForUser({
+          sseUserId: sseSession.user.sub,
+          sseEmail: sseSession.user.email,
+          session,
+        });
+      }
+      try {
+        jar.set(
+          GH_SESSION_COOKIE,
+          encryptCookie(session),
+          getCookieOptions(60 * 60 * 24 * 30)
+        );
+      } catch {
+        /* ignore in Server Component context */
+      }
+      return session;
+    }
+
+    // Multi-device fallback: another device may have already rotated the refresh token in MongoDB
+    if (sseSession?.user?.sub) {
+      const dbLatest = await restoreGitHubSessionFromDb(
+        sseSession.user.sub,
+        sseSession.user.email
+      );
+      if (dbLatest && dbLatest.token !== session.token) {
+        try {
+          jar.set(
+            GH_SESSION_COOKIE,
+            encryptCookie(dbLatest),
+            getCookieOptions(60 * 60 * 24 * 30)
+          );
+        } catch {
+          /* ignore */
+        }
+        return dbLatest;
+      }
+    }
+
+    if (Date.now() >= session.tokenExpiresAt) return null;
   }
 
   return session;
@@ -251,10 +395,8 @@ export async function isUserLoggedIn(): Promise<{
   sseSession: StoredSseSession | null;
   githubSession: StoredGitHubSession | null;
 }> {
-  const [sseSession, githubSession] = await Promise.all([
-    getSseSession(),
-    getValidGitHubSession(),
-  ]);
+  const sseSession = await getSseSession();
+  const githubSession = await getValidGitHubSession(sseSession);
   const loggedIn = isSseOAuthConfigured()
     ? Boolean(sseSession)
     : Boolean(sseSession || githubSession);
