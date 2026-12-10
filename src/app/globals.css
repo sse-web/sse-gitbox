@@ -14,23 +14,14 @@
   --gb-text-primary: #f3f6fc;
   --gb-text-secondary: #c9d1d9;
   --gb-text-muted: #7d8590;
-  --gb-code-bg: #05070b;
-  --gb-code-gutter: #080b11;
 
-  /* Syntax Highlighting (VS Code Dark+ / Obsidian inspired) */
-  --syn-plain: #e6edf3;
-  --syn-comment: #6a9955;
-  --syn-keyword: #569cd6;
-  --syn-control: #c586c0;
-  --syn-string: #e5a468;
-  --syn-number: #b5cea8;
-  --syn-function: #dcdcaa;
-  --syn-type: #4ec9b0;
-  --syn-attr: #9cdcfe;
-  --syn-tag: #569cd6;
-  --syn-meta: #79c0ff;
-  --syn-addition: #3fb950;
-  --syn-deletion: #f85149;
+  /* Shiki Code Viewer — Night Owl (Dark Mode) */
+  --gb-code-bg: #011627;
+  --gb-code-fg: #d6deeb;
+  --gb-code-gutter: #01111d;
+  --gb-code-gutter-fg: #4b6479;
+  --gb-code-gutter-border: #122d42;
+  --gb-code-row-hover: rgba(127, 219, 202, 0.06);
 }
 
 html.light {
@@ -47,23 +38,14 @@ html.light {
   --gb-text-primary: #0f172a;
   --gb-text-secondary: #334155;
   --gb-text-muted: #64748b;
-  --gb-code-bg: #ffffff;
-  --gb-code-gutter: #f8fafc;
 
-  /* Syntax Highlighting (GitHub Light inspired) */
-  --syn-plain: #1f2328;
-  --syn-comment: #6e7781;
-  --syn-keyword: #cf222e;
-  --syn-control: #8250df;
-  --syn-string: #0a3069;
-  --syn-number: #0550ae;
-  --syn-function: #8250df;
-  --syn-type: #953800;
-  --syn-attr: #0550ae;
-  --syn-tag: #116329;
-  --syn-meta: #0550ae;
-  --syn-addition: #116329;
-  --syn-deletion: #82071e;
+  /* Shiki Code Viewer — One Light (Light Mode) */
+  --gb-code-bg: #fafafa;
+  --gb-code-fg: #383a42;
+  --gb-code-gutter: #f0f0f1;
+  --gb-code-gutter-fg: #9d9d9f;
+  --gb-code-gutter-border: #e5e5e6;
+  --gb-code-row-hover: rgba(56, 58, 66, 0.04);
 }
 
 html,
@@ -136,99 +118,30 @@ input[type="radio"] {
 }
 
 /* ========================================================================== */
-/* Syntax Highlighting Token Classes (highlight.js -> Obsidian / Light Theme) */
+/* Shiki Dual-Theme Code Viewer (Dark: Night Owl · Light: One Light)          */
 /* ========================================================================== */
 .gb-code-view {
   background: var(--gb-code-bg);
-  color: var(--syn-plain);
+  color: var(--gb-code-fg);
 }
 
 .gb-code-gutter {
   background: var(--gb-code-gutter);
-  border-right: 1px solid var(--gb-border);
-  color: var(--gb-text-muted);
+  border-right: 1px solid var(--gb-code-gutter-border);
+  color: var(--gb-code-gutter-fg);
 }
 
-.gb-code-view .hljs-comment,
-.gb-code-view .hljs-quote {
-  color: var(--syn-comment);
-  font-style: italic;
+.gb-code-row:hover {
+  background: var(--gb-code-row-hover);
 }
 
-.gb-code-view .hljs-keyword,
-.gb-code-view .hljs-selector-tag,
-.gb-code-view .hljs-subst {
-  color: var(--syn-keyword);
-  font-weight: 500;
-}
-
-.gb-code-view .hljs-meta,
-.gb-code-view .hljs-meta .hljs-keyword {
-  color: var(--syn-meta);
-}
-
-.gb-code-view .hljs-string,
-.gb-code-view .hljs-doctag,
-.gb-code-view .hljs-template-tag,
-.gb-code-view .hljs-template-variable,
-.gb-code-view .hljs-regexp {
-  color: var(--syn-string);
-}
-
-.gb-code-view .hljs-number,
-.gb-code-view .hljs-literal,
-.gb-code-view .hljs-symbol,
-.gb-code-view .hljs-bullet {
-  color: var(--syn-number);
-}
-
-.gb-code-view .hljs-title,
-.gb-code-view .hljs-title.function_,
-.gb-code-view .hljs-section {
-  color: var(--syn-function);
-}
-
-.gb-code-view .hljs-title.class_,
-.gb-code-view .hljs-type,
-.gb-code-view .hljs-built_in,
-.gb-code-view .hljs-class .hljs-title {
-  color: var(--syn-type);
-}
-
-.gb-code-view .hljs-attr,
-.gb-code-view .hljs-attribute,
-.gb-code-view .hljs-variable,
-.gb-code-view .hljs-property,
-.gb-code-view .hljs-params {
-  color: var(--syn-attr);
-}
-
-.gb-code-view .hljs-name,
-.gb-code-view .hljs-tag {
-  color: var(--syn-tag);
-}
-
-.gb-code-view .hljs-operator,
-.gb-code-view .hljs-punctuation {
-  color: var(--gb-text-secondary);
-}
-
-.gb-code-view .hljs-addition {
-  color: var(--syn-addition);
-  background: rgba(63, 185, 80, 0.12);
-}
-
-.gb-code-view .hljs-deletion {
-  color: var(--syn-deletion);
-  background: rgba(248, 81, 73, 0.12);
-}
-
-.gb-code-view .hljs-strong {
-  font-weight: 700;
-}
-
-.gb-code-view .hljs-emphasis {
-  font-style: italic;
+/* Activate Shiki Night Owl CSS variables whenever Dark Mode is active */
+html.dark .gb-code-view .shiki,
+html.dark .gb-code-view .shiki span {
+  color: var(--shiki-dark) !important;
+  font-style: var(--shiki-dark-font-style) !important;
+  font-weight: var(--shiki-dark-font-weight) !important;
+  text-decoration: var(--shiki-dark-text-decoration) !important;
 }
 
 .no-scrollbar::-webkit-scrollbar {

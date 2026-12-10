@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.2.0] - 2026-12-10
+
+### Changed
+- **Migrated Syntax Highlighting from `highlight.js` to Shiki (`shiki`):**
+  - Replaced `highlight.js` with **Shiki** using its zero-WASM JavaScript RegExp engine (`createJavaScriptRegexEngine`) and on-demand language grammar loading in `src/lib/syntax-highlight.ts`.
+  - Configured official dual themes: **Night Owl (`night-owl`)** for Dark Mode and **One Light (`one-light`)** for Light Mode, switching instantaneously via Shiki CSS variables in `src/app/globals.css`.
+  - Updated `CodeViewerPanel` to render lines immediately while Shiki loads grammars asynchronously, displaying the active theme (`Night Owl` / `One Light`) in the file header.
+  - Updated `package.json`, `/api/endpoints`, `/api/health`, and GitHub `User-Agent` version to `3.2.0`.
+
+### Removed
+- Removed `highlight.js` dependency and legacy `.hljs-*` CSS rules.
+
+---
+
 ## [3.1.0] - 2026-12-10
 
 ### Added

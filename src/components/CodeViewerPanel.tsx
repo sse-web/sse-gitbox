@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Check,
@@ -10,7 +10,12 @@ import {
   Loader2,
   WrapText,
 } from "lucide-react";
-import { highlightCodeLines } from "@/lib/syntax-highlight";
+import { useThemeMode } from "@/components/ThemeProvider";
+import {
+  detectLanguageFromPath,
+  escapePlainCodeLines,
+  highlightCodeLines,
+} from "@/lib/syntax-highlight";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -46,15 +51,68 @@ export function CodeViewerPanel({
   onBack: () => void;
   onDownload: () => void;
 }) {
+  const { mode } = useThemeMode();
   const [wordWrap, setWordWrap] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const highlighted = useMemo(() => {
-    if (file.loading || file.binary || file.imageUrl || file.error) {
-      return { linesHtml: [] as string[], languageLabel: "" };
+  const canHighlight =
+    !file.loading && !file.binary && !file.imageUrl && !file.error;
+
+  const fallbackLines = useMemo(() => {
+    if (!canHighlight) return [] as string[];
+    return escapePlainCodeLines(file.content);
+  }, [canHighlight, file.content]);
+
+  const detectedLabel = useMemo(
+    () => (canHighlight ? detectLanguageFromPath(file.path).label : ""),
+    [canHighlight, file.path]
+  );
+
+  const [shikiResult, setShikiResult] = useState<{
+    key: string;
+    linesHtml: string[];
+    languageLabel: string;
+  } | null>(null);
+  const [highlighting, setHighlighting] = useState(false);
+
+  const fileKey = `${file.sha}:${file.path}`;
+
+  useEffect(() => {
+    if (!canHighlight) {
+      setShikiResult(null);
+      setHighlighting(false);
+      return;
     }
-    return highlightCodeLines(file.content, file.path);
-  }, [file.loading, file.binary, file.imageUrl, file.error, file.content, file.path]);
+
+    let cancelled = false;
+    setHighlighting(true);
+
+    highlightCodeLines(file.content, file.path)
+      .then((res) => {
+        if (cancelled) return;
+        setShikiResult({
+          key: fileKey,
+          linesHtml: res.linesHtml,
+          languageLabel: res.languageLabel,
+        });
+      })
+      .finally(() => {
+        if (!cancelled) setHighlighting(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [canHighlight, file.content, file.path, fileKey]);
+
+  const activeLines =
+    shikiResult && shikiResult.key === fileKey
+      ? shikiResult.linesHtml
+      : fallbackLines;
+  const languageLabel =
+    shikiResult && shikiResult.key === fileKey
+      ? shikiResult.languageLabel
+      : detectedLabel;
 
   async function handleCopy() {
     if (!file.content) return;
@@ -74,11 +132,12 @@ export function CodeViewerPanel({
     .map(encodeURIComponent)
     .join("/")}`;
 
-  const lineCount = highlighted.linesHtml.length;
+  const lineCount = activeLines.length;
+  const activeThemeName = mode === "light" ? "One Light" : "Night Owl";
 
   return (
     <div className="gb-card overflow-hidden rounded-2xl shadow-2xl">
-      {/* Top Editor Header Bar (matching 54088.jpg) */}
+      {/* Top Editor Header Bar */}
       <div className="gb-divider flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2.5 sm:px-4">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <button
@@ -95,18 +154,20 @@ export function CodeViewerPanel({
               <code className="gb-text-primary truncate font-mono text-xs font-bold sm:text-sm">
                 /{file.path}
               </code>
-              {highlighted.languageLabel && (
+              {languageLabel && (
                 <span className="hidden rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-[10px] font-bold text-blue-400 sm:inline-block">
-                  {highlighted.languageLabel}
+                  {languageLabel}
                 </span>
               )}
             </div>
-            <div className="gb-text-muted flex items-center gap-2 font-mono text-[10px]">
+            <div className="gb-text-muted flex flex-wrap items-center gap-2 font-mono text-[10px]">
               <span>{formatBytes(file.size)}</span>
               {lineCount > 0 && (
                 <>
                   <span>·</span>
                   <span>{lineCount} lines</span>
+                  <span>·</span>
+                  <span>{highlighting ? "Highlighting..." : activeThemeName}</span>
                 </>
               )}
             </div>
@@ -115,7 +176,7 @@ export function CodeViewerPanel({
 
         {/* Right Controls */}
         <div className="flex shrink-0 items-center gap-1.5">
-          {!file.binary && !file.imageUrl && !file.loading && !file.error && (
+          {canHighlight && (
             <>
               <button
                 type="button"
@@ -210,11 +271,11 @@ export function CodeViewerPanel({
             </button>
           </div>
         ) : (
-          <table className="w-full border-collapse font-mono text-[12.5px] leading-[1.65] sm:text-[13px]">
+          <table className="shiki w-full border-collapse font-mono text-[12.5px] leading-[1.65] sm:text-[13px]">
             <tbody>
-              {highlighted.linesHtml.map((lineHtml, idx) => (
-                <tr key={idx} className="hover:bg-white/[0.025]">
-                  <td className="gb-code-gutter w-12 select-none px-3 py-0 text-right align-top text-[11px] opacity-60 sm:w-14">
+              {activeLines.map((lineHtml, idx) => (
+                <tr key={idx} className="gb-code-row">
+                  <td className="gb-code-gutter w-12 select-none px-3 py-0 text-right align-top text-[11px] sm:w-14">
                     {idx + 1}
                   </td>
                   <td

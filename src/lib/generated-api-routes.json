@@ -1,6 +1,6 @@
 {
   "service": "SSE GitBox",
-  "generatedAt": "2026-12-10T09:19:02.282691Z",
+  "generatedAt": "2026-12-10T10:06:05.356849Z",
   "endpoints": [
     {
       "method": "GET",
@@ -48,7 +48,7 @@
       "method": "GET",
       "path": "/api/endpoints",
       "service": "SSE GitBox",
-      "description": "Auto-discovered list of all SSE GitBox v3.1 API URLs and HTTP methods.",
+      "description": "Auto-discovered list of all SSE GitBox v3.2 API URLs and HTTP methods.",
       "protected": false
     },
     {
