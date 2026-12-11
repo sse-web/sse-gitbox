@@ -40,7 +40,7 @@ function getOrCreateClient(): MongoClient {
     const client = new MongoClient(uri, {
       maxPoolSize: 10,
       minPoolSize: 0,
-      maxIdleTimeMS: 60_000,
+      maxIdleTimeMS: 10_000,
       serverSelectionTimeoutMS: 12_000,
       connectTimeoutMS: 10_000,
       socketTimeoutMS: 25_000,
@@ -82,7 +82,6 @@ export async function getGitHubInstallationsCollection(): Promise<
       .then(() => undefined)
       .catch(() => undefined);
   }
-  await globalThis._sseGitBoxIndexesReady;
 
   return col;
 }

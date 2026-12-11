@@ -8,8 +8,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { usePathname } from "next/navigation";
 import type { AuthStateResponse } from "@/lib/types";
+
+const VISIBILITY_REFRESH_MIN_INTERVAL_MS = 60_000;
 
 interface AuthContextValue {
   auth: AuthStateResponse | null;
@@ -21,12 +22,18 @@ interface AuthContextValue {
 const AuthCtx = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
   const [auth, setAuth] = useState<AuthStateResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const ssoTriggeredRef = useRef(false);
+  const inflightRef = useRef<Promise<AuthStateResponse | null> | null>(null);
+  const lastFetchedAtRef = useRef<number>(0);
 
   const refreshAuth = useCallback(async (): Promise<AuthStateResponse | null> => {
+    if (inflightRef.current) {
+      return inflightRef.current;
+    }
+
+    const promise = (async () => {
     try {
       const res = await fetch("/api/auth/me", {
         cache: "no-store",
@@ -34,6 +41,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       if (!res.ok) return null;
       const data = (await res.json()) as AuthStateResponse;
+      lastFetchedAtRef.current = Date.now();
       setAuth(data);
 
       // Automatic silent SSO login: if not signed in yet, SSE OAuth is active,
@@ -68,12 +76,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return null;
     } finally {
       setLoading(false);
+      inflightRef.current = null;
     }
+    })();
+
+    inflightRef.current = promise;
+    return promise;
   }, []);
 
   useEffect(() => {
     void refreshAuth();
-  }, [pathname, refreshAuth]);
+  }, [refreshAuth]);
+
+  useEffect(() => {
+    function onVisible() {
+      if (
+        document.visibilityState === "visible" &&
+        Date.now() - lastFetchedAtRef.current >= VISIBILITY_REFRESH_MIN_INTERVAL_MS
+      ) {
+        void refreshAuth();
+      }
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refreshAuth]);
 
   const logout = useCallback(
     async (target: "all" | "github" = "all") => {
