@@ -1,0 +1,153 @@
+@import "tailwindcss";
+
+:root {
+  --gb-bg: #000000;
+  --gb-bg-subtle: #06080d;
+  --gb-nav: rgba(5, 7, 11, 0.94);
+  --gb-card: #090c12;
+  --gb-surface: #0b0f17;
+  --gb-inset: #111622;
+  --gb-hover: rgba(59, 130, 246, 0.08);
+  --gb-row-hover: rgba(255, 255, 255, 0.03);
+  --gb-border: #1b202b;
+  --gb-border-strong: #2c3445;
+  --gb-text-primary: #f3f6fc;
+  --gb-text-secondary: #c9d1d9;
+  --gb-text-muted: #7d8590;
+
+  /* Shiki Code Viewer — Night Owl (Dark Mode) */
+  --gb-code-bg: #011627;
+  --gb-code-fg: #d6deeb;
+  --gb-code-gutter: #01111d;
+  --gb-code-gutter-fg: #4b6479;
+  --gb-code-gutter-border: #122d42;
+  --gb-code-row-hover: rgba(127, 219, 202, 0.06);
+}
+
+html.light {
+  --gb-bg: #f6f8fa;
+  --gb-bg-subtle: #eef2f6;
+  --gb-nav: rgba(255, 255, 255, 0.95);
+  --gb-card: #ffffff;
+  --gb-surface: #ffffff;
+  --gb-inset: #f3f5f8;
+  --gb-hover: rgba(37, 99, 235, 0.07);
+  --gb-row-hover: #f8fafc;
+  --gb-border: #e2e8f0;
+  --gb-border-strong: #cbd5e1;
+  --gb-text-primary: #0f172a;
+  --gb-text-secondary: #334155;
+  --gb-text-muted: #64748b;
+
+  /* Shiki Code Viewer — One Light (Light Mode) */
+  --gb-code-bg: #fafafa;
+  --gb-code-fg: #383a42;
+  --gb-code-gutter: #f0f0f1;
+  --gb-code-gutter-fg: #9d9d9f;
+  --gb-code-gutter-border: #e5e5e6;
+  --gb-code-row-hover: rgba(56, 58, 66, 0.04);
+}
+
+html,
+body {
+  background-color: var(--gb-bg);
+  color: var(--gb-text-primary);
+  min-height: 100%;
+  overflow-x: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.gb-nav {
+  background: var(--gb-nav);
+  border-bottom: 1px solid var(--gb-border);
+  backdrop-filter: blur(12px);
+}
+
+.gb-card {
+  background: var(--gb-card);
+  border: 1px solid var(--gb-border);
+}
+
+.gb-surface {
+  background: var(--gb-surface);
+  border: 1px solid var(--gb-border);
+}
+
+.gb-inset {
+  background: var(--gb-inset);
+  border: 1px solid var(--gb-border);
+}
+
+.gb-row:hover {
+  background: var(--gb-row-hover);
+}
+
+.gb-divider {
+  border-color: var(--gb-border);
+}
+
+.gb-input {
+  background: var(--gb-inset);
+  border: 1px solid var(--gb-border);
+  color: var(--gb-text-primary);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.gb-input:focus {
+  outline: none;
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+}
+
+.gb-text-primary {
+  color: var(--gb-text-primary);
+}
+
+.gb-text-secondary {
+  color: var(--gb-text-secondary);
+}
+
+.gb-text-muted {
+  color: var(--gb-text-muted);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  flex-shrink: 0;
+}
+
+/* ========================================================================== */
+/* Shiki Dual-Theme Code Viewer (Dark: Night Owl · Light: One Light)          */
+/* ========================================================================== */
+.gb-code-view {
+  background: var(--gb-code-bg);
+  color: var(--gb-code-fg);
+}
+
+.gb-code-gutter {
+  background: var(--gb-code-gutter);
+  border-right: 1px solid var(--gb-code-gutter-border);
+  color: var(--gb-code-gutter-fg);
+}
+
+.gb-code-row:hover {
+  background: var(--gb-code-row-hover);
+}
+
+/* Activate Shiki Night Owl CSS variables whenever Dark Mode is active */
+html.dark .gb-code-view .shiki,
+html.dark .gb-code-view .shiki span {
+  color: var(--shiki-dark) !important;
+  font-style: var(--shiki-dark-font-style) !important;
+  font-weight: var(--shiki-dark-font-weight) !important;
+  text-decoration: var(--shiki-dark-text-decoration) !important;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
