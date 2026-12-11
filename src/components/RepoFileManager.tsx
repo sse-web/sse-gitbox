@@ -892,8 +892,8 @@ export function RepoFileManager({
               </div>
             ) : viewMode === "list" ? (
               <div className="gb-divider divide-y">
-                {/* Clean Table Header (matching 54086.jpg: [checkbox] Name   Size) */}
-                <div className="gb-text-muted flex items-center gap-3 px-4 py-3 text-xs font-medium">
+                {/* Clean Table Header */}
+                <div className="gb-text-muted flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium sm:gap-3 sm:px-4 sm:py-3">
                   <button
                     type="button"
                     aria-label="Select all visible"
@@ -913,7 +913,7 @@ export function RepoFileManager({
                     ) : null}
                   </button>
                   <div className="min-w-0 flex-1">Name</div>
-                  <div className="w-20 shrink-0 text-right">Size</div>
+                  <div className="w-16 shrink-0 text-right sm:w-20">Size</div>
                   <div className="w-7 shrink-0" />
                 </div>
 
@@ -930,7 +930,7 @@ export function RepoFileManager({
                   return (
                     <div
                       key={entry.fullPath}
-                      className={`gb-row flex items-center gap-3 px-4 py-3.5 transition ${
+                      className={`gb-row flex items-center gap-2.5 px-3 py-3 transition sm:gap-3 sm:px-4 sm:py-3.5 ${
                         isAll || isSome ? "bg-blue-500/[0.08]" : ""
                       }`}
                     >
@@ -962,7 +962,7 @@ export function RepoFileManager({
                             ? navigateToDir(entry.fullPath)
                             : void openCodeViewer(entry)
                         }
-                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                        className="flex min-w-0 flex-1 items-center gap-2.5 text-left sm:gap-3"
                       >
                         {entry.type === "tree" ? (
                           <SseFolderIcon
@@ -981,7 +981,7 @@ export function RepoFileManager({
                       </button>
 
                       {/* Right-aligned clean Size */}
-                      <div className="gb-text-muted w-20 shrink-0 text-right font-mono text-xs">
+                      <div className="gb-text-muted w-16 shrink-0 whitespace-nowrap text-right font-mono text-[11px] sm:w-20 sm:text-xs">
                         {entry.type === "tree" ? "—" : formatBytes(entry.size)}
                       </div>
 

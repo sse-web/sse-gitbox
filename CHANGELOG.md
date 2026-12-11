@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.3.1] - 2026-12-11
+
+### Fixed
+- **Bright White File List Divider Lines (`src/app/globals.css`):** Fixed `.gb-divider.divide-y > :not(:last-child)` inheriting bright text `currentColor` in Tailwind v4 by binding row dividers to `--gb-border-subtle` (`rgba(255, 255, 255, 0.06)` in Dark Mode / `#edf1f7` in Light Mode).
+- **Mobile Code Viewer Header Layout (`src/components/CodeViewerPanel.tsx`):** Stacked the file path/icon row above the metadata and action buttons on mobile screens so file paths and `size · lines · Night Owl` no longer squeeze into narrow vertical columns.
+- **Mobile File List Spacing (`src/components/RepoFileManager.tsx`):** Compacted mobile row padding and size column width (`w-16`) so filenames have extra horizontal room before truncating.
+
+### Changed
+- Updated `package.json`, `/api/endpoints`, and `/api/health` version to `3.3.1`.
+
+---
+
 ## [3.3.0] - 2026-12-11
 
 ### Added

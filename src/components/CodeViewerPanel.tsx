@@ -138,8 +138,9 @@ export function CodeViewerPanel({
 
   return (
     <div className="gb-card overflow-hidden rounded-2xl shadow-2xl">
-      {/* Top Editor Header Bar */}
-      <div className="gb-divider flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2.5 sm:px-4">
+      {/* Top Editor Header Bar (2 clean rows on mobile, single row on desktop) */}
+      <div className="gb-divider flex flex-col gap-2.5 border-b px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+        {/* Row 1: Back + File Icon + Full Path */}
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <button
             type="button"
@@ -154,16 +155,21 @@ export function CodeViewerPanel({
 
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <code className="gb-text-primary truncate font-mono text-xs font-bold sm:text-sm">
+              <code
+                title={`/${file.path}`}
+                className="gb-text-primary truncate font-mono text-xs font-bold sm:text-sm"
+              >
                 /{file.path}
               </code>
               {languageLabel && (
-                <span className="hidden rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-[10px] font-bold text-blue-400 sm:inline-block">
+                <span className="shrink-0 rounded-md border border-blue-500/30 bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-bold text-blue-400">
                   {languageLabel}
                 </span>
               )}
             </div>
-            <div className="gb-text-muted flex flex-wrap items-center gap-2 font-mono text-[10px]">
+
+            {/* Desktop inline metadata */}
+            <div className="gb-text-muted mt-0.5 hidden items-center gap-1.5 whitespace-nowrap font-mono text-[10px] sm:flex">
               <span>{formatBytes(file.size)}</span>
               {lineCount > 0 && (
                 <>
@@ -177,67 +183,84 @@ export function CodeViewerPanel({
           </div>
         </div>
 
-        {/* Right Controls */}
-        <div className="flex shrink-0 items-center gap-1.5">
-          {canHighlight && (
-            <>
-              <button
-                type="button"
-                onClick={() => setWordWrap((v) => !v)}
-                title={wordWrap ? "Disable line wrap" : "Wrap long lines"}
-                className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
-                  wordWrap
-                    ? "border-blue-500 bg-blue-500/15 text-blue-400"
-                    : "gb-inset gb-text-secondary hover:border-blue-500/60"
-                }`}
-              >
-                <WrapText className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Wrap</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleCopy()}
-                className="gb-inset gb-text-secondary inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition hover:border-blue-500/60"
-              >
-                {copied ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    <span className="text-emerald-400">Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Copy</span>
-                  </>
-                )}
-              </button>
-            </>
-          )}
-
-          <a
-            href={githubBlobUrl}
-            target="_blank"
-            rel="noreferrer"
-            title="View on GitHub"
-            className="gb-inset gb-text-secondary hidden h-8 w-8 items-center justify-center rounded-xl transition hover:border-blue-500/60 hover:text-blue-400 sm:inline-flex"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-          </a>
-
-          <button
-            type="button"
-            disabled={downloading}
-            onClick={onDownload}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50"
-          >
-            {downloading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Download className="h-3.5 w-3.5" />
+        {/* Row 2 on mobile (Metadata left + Actions right) / Right Controls on desktop */}
+        <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-end">
+          <div className="gb-text-muted flex min-w-0 items-center gap-1.5 truncate whitespace-nowrap font-mono text-[10px] sm:hidden">
+            <span>{formatBytes(file.size)}</span>
+            {lineCount > 0 && (
+              <>
+                <span>·</span>
+                <span>{lineCount}L</span>
+                <span>·</span>
+                <span className="truncate">
+                  {highlighting ? "..." : activeThemeName}
+                </span>
+              </>
             )}
-            <span>Download</span>
-          </button>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {canHighlight && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setWordWrap((v) => !v)}
+                  title={wordWrap ? "Disable line wrap" : "Wrap long lines"}
+                  className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold transition ${
+                    wordWrap
+                      ? "border-blue-500 bg-blue-500/15 text-blue-400"
+                      : "gb-inset gb-text-secondary hover:border-blue-500/60"
+                  }`}
+                >
+                  <WrapText className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Wrap</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleCopy()}
+                  title="Copy code"
+                  className="gb-inset gb-text-secondary inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition hover:border-blue-500/60"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      <span className="text-emerald-400">Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Copy</span>
+                    </>
+                  )}
+                </button>
+              </>
+            )}
+
+            <a
+              href={githubBlobUrl}
+              target="_blank"
+              rel="noreferrer"
+              title="View on GitHub"
+              className="gb-inset gb-text-secondary hidden h-8 w-8 items-center justify-center rounded-xl transition hover:border-blue-500/60 hover:text-blue-400 sm:inline-flex"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+
+            <button
+              type="button"
+              disabled={downloading}
+              onClick={onDownload}
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50 sm:px-3.5"
+            >
+              {downloading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              <span>Download</span>
+            </button>
+          </div>
         </div>
       </div>
 
