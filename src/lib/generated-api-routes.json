@@ -1,6 +1,6 @@
 {
   "service": "SSE GitBox",
-  "generatedAt": "2026-12-11T02:33:15.584634Z",
+  "generatedAt": "2026-12-11T03:00:01.041096Z",
   "endpoints": [
     {
       "method": "POST",
@@ -55,7 +55,7 @@
       "method": "GET",
       "path": "/api/endpoints",
       "service": "SSE GitBox",
-      "description": "Auto-discovered list of all SSE GitBox v3.4 API URLs and HTTP methods.",
+      "description": "Auto-discovered list of all SSE GitBox v3.5 API URLs and HTTP methods.",
       "protected": false
     },
     {
@@ -126,6 +126,13 @@
       "path": "/api/health",
       "service": "SSE GitBox",
       "description": "Health and optional MongoDB installation-store connectivity check for SSE GitBox.",
+      "protected": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/launcher-apps",
+      "service": "SSE GitBox",
+      "description": "Cached proxy fetching up to 6 pinned SSE ecosystem apps from SSE Accounts (/api/apps) for the App Launcher.",
       "protected": false
     },
     {

@@ -87,3 +87,23 @@ export interface AuthStateResponse {
   accountsUrl: string;
   appUrl: string;
 }
+
+export interface LauncherAppItem {
+  id: string;
+  name: string;
+  href: string;
+  domain: string;
+  description: string;
+  badge: string | null;
+  icon: string | null;
+  iconKind: "svg" | "url" | "text";
+  accent: string;
+}
+
+export interface LauncherAppsResponse {
+  apps: LauncherAppItem[];
+  totalCount: number;
+  accountsUrl: string;
+  directoryUrl: string;
+  source: "sse-accounts" | "fallback";
+}

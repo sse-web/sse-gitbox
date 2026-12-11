@@ -1,4 +1,4 @@
-// @route-desc: Auto-discovered list of all SSE GitBox v3.4 API URLs and HTTP methods.
+// @route-desc: Auto-discovered list of all SSE GitBox v3.5 API URLs and HTTP methods.
 import { NextResponse } from "next/server";
 import { discoverGitBoxEndpoints } from "@/lib/auto-route-finder";
 import { getAppBaseUrl } from "@/lib/github-session";
@@ -23,7 +23,7 @@ export async function GET() {
     {
       ok: true,
       service: "SSE GitBox",
-      version: "3.4.0",
+      version: "3.5.0",
       discoveryMode: mode,
       baseUrl: getAppBaseUrl(),
       totalEndpoints: endpoints.length,

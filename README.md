@@ -1,4 +1,4 @@
-# SSE GitBox v3.4 (`sse-gitbox-web`)
+# SSE GitBox v3.5 (`sse-gitbox-web`)
 
 Modern GitHub File Manager, Selective ZIP Downloader, and GitHub App Stepwise Uploader/Deleter for the **SSE Ecosystem**:
 

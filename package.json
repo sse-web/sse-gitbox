@@ -1,6 +1,6 @@
 {
   "name": "sse-gitbox-web",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "private": true,
   "scripts": {
     "scan:routes": "node scripts/scan-api-routes.mjs",
@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@vercel/functions": "^3.10.5",
     "jszip": "^3.10.2",
     "lucide-react": "^0.511.0",
     "mongodb": "^6.16.0",
@@ -27,7 +28,6 @@
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
-    "@vercel/functions": "^4.0.0",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.8.0"
   }

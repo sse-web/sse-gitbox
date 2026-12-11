@@ -120,7 +120,7 @@ export async function extractStagedUploadContext(params: {
   const candidates: Array<{
     path: string;
     status: "added" | "modified";
-    file: Blob;
+    file: File | Blob;
   }> = [];
 
   for (const sf of params.stagedFiles) {

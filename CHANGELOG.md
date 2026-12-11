@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.5.0] - 2026-12-11
+
+### Added
+- **SSE App Launcher in Top Navigation (`AppLauncher.tsx`, `GET /api/launcher-apps`):**
+  - Added a portal-rendered 9-dot (`LayoutGrid`) **App Launcher** popover in `TopNav` synced dynamically with **SSE Accounts** (`/api/apps`), displaying up to 6 pinned Studio Apps with sanitized SVG/logo icons, accent badges, active site indicator (`Here`), refresh button, and a **More Apps** button linking to `${SSE_ACCOUNTS_URL}/apps`.
+  - Added server-side cached proxy (`GET /api/launcher-apps`) with 5-minute in-memory & CDN caching and a graceful fallback app list if SSE Accounts is unreachable.
+
+### Fixed
+- **TypeScript Build Fixes (`src/lib/ai-commit.ts`, `src/lib/commit-context.ts`):**
+  - Annotated `AiProvider[]` on the provider fallback order in `ai-commit.ts` to resolve strict TypeScript union widening errors during `npm run build`.
+  - Fixed `sf.included` property access and `File | Blob` typing in `commit-context.ts` for staged upload snippet extraction.
+
+### Changed
+- Updated `package.json`, `/api/endpoints`, `/api/health`, `README.md`, `.env.example`, and `User-Agent` to `3.5.0`.
+
+---
+
 ## [3.4.0] - 2026-12-11
 
 ### Added

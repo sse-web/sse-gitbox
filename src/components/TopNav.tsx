@@ -19,6 +19,7 @@ import {
   Sun,
   X,
 } from "lucide-react";
+import { AppLauncher } from "@/components/AppLauncher";
 import { useGitBoxAuth } from "@/components/AuthProvider";
 import { useThemeMode } from "@/components/ThemeProvider";
 import { parseGitHubInput } from "@/lib/github-api";
@@ -124,6 +125,8 @@ export function TopNav() {
               <Plus className="h-4 w-4" />
               <span className="hidden sm:inline">Open Repo</span>
             </button>
+
+            <AppLauncher />
 
             <button
               type="button"
