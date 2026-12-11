@@ -120,11 +120,11 @@ export async function extractStagedUploadContext(params: {
   const candidates: Array<{
     path: string;
     status: "added" | "modified";
-    file: File;
+    file: Blob;
   }> = [];
 
   for (const sf of params.stagedFiles) {
-    if (!sf.include) continue;
+    if (!sf.included) continue;
     const finalPath = params.resolvePath(sf.relativePath);
     const status: "added" | "modified" = existingSet.has(finalPath)
       ? "modified"
