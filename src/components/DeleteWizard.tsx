@@ -15,7 +15,10 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import { CommitMessageFields } from "@/components/CommitMessageFields";
 import { SseFileIcon } from "@/components/SseFileIcons";
+import type { CommitStyle } from "@/lib/ai-commit";
+import { combineCommitMessage } from "@/lib/commit-context";
 import type { RepoTreeResponse } from "@/lib/types";
 
 export function DeleteWizard({
@@ -56,6 +59,7 @@ export function DeleteWizard({
       ? `Delete ${initialSelectedPaths.length} file(s) via SSE GitBox`
       : "chore: delete selected files via SSE GitBox"
   );
+  const [commitDescription, setCommitDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{
@@ -99,6 +103,53 @@ export function DeleteWizard({
     });
   }
 
+  async function requestAiDeleteCommit(style: CommitStyle) {
+    const targetBranch =
+      branchStrategy === "sse-gitbox"
+        ? customBranchName.trim() || "sse-gitbox"
+        : repoData.branch;
+
+    const cleanFolder = wipeFolder.trim().replace(/^\/+|\/+$/g, "");
+    const deletedPaths =
+      deleteScope === "wipe"
+        ? allBlobs
+            .filter(
+              (b) =>
+                (!cleanFolder || b.path.startsWith(`${cleanFolder}/`)) &&
+                (!keepWorkflows || !b.path.startsWith(".github/"))
+            )
+            .map((b) => b.path)
+            .slice(0, 150)
+        : Array.from(selectedPaths).slice(0, 150);
+
+    const res = await fetch("/api/ai/commit-message", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        owner: repoData.owner,
+        repo: repoData.repo,
+        branch: targetBranch,
+        operation: deleteScope === "wipe" ? "wipe" : "delete",
+        style,
+        deletedPaths,
+        targetFolder: cleanFolder || undefined,
+        deletedCount: deletedPaths.length,
+      }),
+    });
+    const j = await res.json();
+    if (!res.ok) {
+      throw new Error(j.error || "Could not generate delete commit message.");
+    }
+    return {
+      title: String(j.title || ""),
+      description: String(j.description || ""),
+      provider: String(j.provider || ""),
+      model: String(j.model || ""),
+      fallback: Boolean(j.fallback),
+    };
+  }
+
   async function executeDelete() {
     setBusy(true);
     setError(null);
@@ -136,8 +187,11 @@ export function DeleteWizard({
             branch: targetBranch,
             targetFolder: wipeFolder.trim(),
             keepPrefixes: keepWorkflows ? [".github"] : [],
-            message:
-              commitMessage.trim() || `chore: clear files on ${targetBranch}`,
+            message: combineCommitMessage(
+              commitMessage,
+              commitDescription,
+              `chore: clear files on ${targetBranch}`
+            ),
           }),
         });
         const j = await res.json();
@@ -162,9 +216,11 @@ export function DeleteWizard({
             owner: repoData.owner,
             repo: repoData.repo,
             branch: targetBranch,
-            message:
-              commitMessage.trim() ||
-              `Delete ${paths.length} file(s) via SSE GitBox`,
+            message: combineCommitMessage(
+              commitMessage,
+              commitDescription,
+              `Delete ${paths.length} file(s) via SSE GitBox`
+            ),
             blobs: [],
             deletePaths: paths,
           }),
@@ -555,16 +611,15 @@ export function DeleteWizard({
                 </div>
               </div>
 
-              <div>
-                <label className="gb-text-secondary mb-1 block text-xs font-bold">
-                  Commit Message
-                </label>
-                <input
-                  value={commitMessage}
-                  onChange={(e) => setCommitMessage(e.target.value)}
-                  className="gb-input w-full rounded-xl px-3.5 py-2.5 text-xs"
-                />
-              </div>
+              <CommitMessageFields
+                titleLabel="Delete Commit Title"
+                title={commitMessage}
+                description={commitDescription}
+                disabled={busy}
+                onTitleChange={setCommitMessage}
+                onDescriptionChange={setCommitDescription}
+                onGenerate={requestAiDeleteCommit}
+              />
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 <button

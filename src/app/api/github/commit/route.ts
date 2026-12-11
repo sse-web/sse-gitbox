@@ -19,7 +19,7 @@ const commitSchema = z.object({
   repo: z.string().trim().min(1),
   branch: z.string().trim().min(1).max(120),
   newBranch: z.string().trim().max(120).optional().default(""),
-  message: z.string().trim().min(1, "Commit message is required.").max(300),
+  message: z.string().trim().min(1, "Commit message is required.").max(4000),
   blobs: z
     .array(
       z.object({

@@ -17,7 +17,7 @@ const mergeSchema = z.object({
   repo: z.string().trim().min(1),
   base: z.string().trim().min(1).max(120),
   head: z.string().trim().min(1).max(120).default("sse-gitbox"),
-  commitMessage: z.string().trim().max(300).optional(),
+  commitMessage: z.string().trim().max(4000).optional(),
   deleteHeadBranch: z.boolean().optional().default(false),
 });
 

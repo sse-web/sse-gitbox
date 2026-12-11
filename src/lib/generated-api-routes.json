@@ -1,7 +1,14 @@
 {
   "service": "SSE GitBox",
-  "generatedAt": "2026-12-11T01:43:23.251621Z",
+  "generatedAt": "2026-12-11T02:33:15.584634Z",
   "endpoints": [
+    {
+      "method": "POST",
+      "path": "/api/ai/commit-message",
+      "service": "SSE GitBox",
+      "description": "Generate an AI commit title and description from staged file changes (Gemini / OpenAI / Groq / OpenRouter).",
+      "protected": true
+    },
     {
       "method": "GET",
       "path": "/api/auth/callback/sse",
@@ -48,7 +55,7 @@
       "method": "GET",
       "path": "/api/endpoints",
       "service": "SSE GitBox",
-      "description": "Auto-discovered list of all SSE GitBox v3.3 API URLs and HTTP methods.",
+      "description": "Auto-discovered list of all SSE GitBox v3.4 API URLs and HTTP methods.",
       "protected": false
     },
     {
@@ -84,7 +91,7 @@
       "path": "/api/github/installations",
       "service": "SSE GitBox",
       "description": "List the logged-in user's GitHub App installations and sync them to MongoDB.",
-      "protected": false
+      "protected": true
     },
     {
       "method": "POST",
@@ -98,14 +105,14 @@
       "path": "/api/github/repos",
       "service": "SSE GitBox",
       "description": "List repositories granted to the SSE GitBox GitHub App across all installations.",
-      "protected": false
+      "protected": true
     },
     {
       "method": "GET",
       "path": "/api/github/tree",
       "service": "SSE GitBox",
       "description": "Load branches and full recursive file tree for /repo/[owner]/[repo].",
-      "protected": false
+      "protected": true
     },
     {
       "method": "POST",

@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.4.0] - 2026-12-11
+
+### Added
+- **AI Commit Title & Description Generator (`POST /api/ai/commit-message`, `src/lib/ai-commit.ts`):**
+  - Added VS Code / GitHub-style **Generate with AI** commit messaging powered by **Google Gemini (`gemini-3.5-flash-lite` with `gemini-3.8-flash` fallback)** via structured JSON output, with optional drop-in support for **OpenAI (`gpt-5-mini`)**, **Groq (`openai/gpt-oss-20b`)**, **OpenRouter (`openrouter/free`)**, and a deterministic smart fallback when no API key is configured.
+  - Added client-side change analyzer (`src/lib/commit-context.ts`) that detects newly added vs modified staged files and samples key code/version files (skipping binaries and lockfiles) for accurate commit headlines and bulleted descriptions.
+  - Added reusable `CommitMessageFields` component (`src/components/CommitMessageFields.tsx`) featuring a 72-char title counter, expandable description textarea, **Conventional** vs **Plain** style switcher, and live model badge.
+
+### Changed
+- **Upload & Delete Wizards (`UploadWizard.tsx`, `DeleteWizard.tsx`):** Upgraded Direct Upload, Clean Replace (Step 2 Wipe, Step 3 Upload, Step 4 Merge), and Delete Wizard with separate **Commit Title** + **Description** fields (joined with `\n\n` for native GitHub commit descriptions) and 1-click AI generation.
+- **Commit API Message Limits (`/api/github/commit`, `/api/github/wipe`, `/api/github/merge`):** Raised maximum commit message length from 300 to 4,000 characters to support full multi-line commit descriptions.
+- Updated `package.json`, `/api/endpoints`, `/api/health`, `README.md`, `.env.example`, and `User-Agent` to `3.4.0`.
+
+---
+
 ## [3.3.2] - 2026-12-11
 
 ### Fixed

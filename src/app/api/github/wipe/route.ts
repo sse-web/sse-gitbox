@@ -23,7 +23,7 @@ const wipeSchema = z.object({
     .string()
     .trim()
     .min(1)
-    .max(300)
+    .max(4000)
     .default("chore: clear existing files on sse-gitbox before upload"),
 });
 

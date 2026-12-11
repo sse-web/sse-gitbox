@@ -23,7 +23,13 @@ import {
   Zap,
 } from "lucide-react";
 import { BranchDropdown } from "@/components/BranchDropdown";
+import { CommitMessageFields } from "@/components/CommitMessageFields";
 import { SseFileIcon } from "@/components/SseFileIcons";
+import type { CommitStyle } from "@/lib/ai-commit";
+import {
+  combineCommitMessage,
+  extractStagedUploadContext,
+} from "@/lib/commit-context";
 import type { RepoTreeResponse, StagedUploadFile } from "@/lib/types";
 
 const IGNORED_SEGMENTS = new Set([
@@ -100,10 +106,18 @@ export function UploadWizard({
   const [deleteMsg, setDeleteMsg] = useState(
     "chore: clear existing files on sse-gitbox before fresh upload"
   );
+  const [deleteDesc, setDeleteDesc] = useState("");
   const [uploadMsg, setUploadMsg] = useState(
     "feat: upload fresh files via SSE GitBox"
   );
+  const [uploadDesc, setUploadDesc] = useState("");
+  const [mergeMsg, setMergeMsg] = useState(
+    `Merge sse-gitbox into ${repoData.defaultBranch || "main"}`
+  );
+  const [mergeDesc, setMergeDesc] = useState("");
   const [deleteBranchAfterMerge, setDeleteBranchAfterMerge] = useState(false);
+  const [sourceArchiveName, setSourceArchiveName] = useState("");
+  const [lastUploadedPaths, setLastUploadedPaths] = useState<string[]>([]);
 
   const [branchInfo, setBranchInfo] = useState<{
     branch: string;
@@ -139,6 +153,7 @@ export function UploadWizard({
   const [directNewBranch, setDirectNewBranch] = useState("");
   const [directReplaceFolder, setDirectReplaceFolder] = useState(false);
   const [directMsg, setDirectMsg] = useState("Upload folder via SSE GitBox");
+  const [directDesc, setDirectDesc] = useState("");
   const [directResult, setDirectResult] = useState<{
     branch: string;
     commitSha: string;
@@ -240,6 +255,7 @@ export function UploadWizard({
         included: it.size <= MAX_SINGLE_FILE_BYTES,
       }));
       setStaged(next);
+      setSourceArchiveName(zf.name);
       setUploadMsg(`feat: upload extracted ${zf.name} via SSE GitBox`);
       setDirectMsg(`Extract ${zf.name} via SSE GitBox`);
       if (next.length === 0) setError("ZIP archive contained no valid files.");
@@ -396,6 +412,104 @@ export function UploadWizard({
   }
 
   // ---- CLEAN REPLACE STEP HANDLERS ----
+  async function requestAiCommit(
+    operation: "upload" | "clean_replace" | "wipe" | "merge",
+    style: CommitStyle
+  ) {
+    const activeBranch =
+      operation === "upload"
+        ? directNewBranchEnabled && directNewBranch.trim()
+          ? directNewBranch.trim()
+          : directBranch || repoData.branch
+        : branchInfo?.branch || workBranch.trim() || "sse-gitbox";
+
+    let addedPaths: string[] = [];
+    let modifiedPaths: string[] = [];
+    let deletedPaths: string[] = [];
+    let snippets: Array<{
+      path: string;
+      status: "added" | "modified";
+      content: string;
+    }> = [];
+
+    if (operation === "merge") {
+      if (includedFiles.length > 0) {
+        const ctx = await extractStagedUploadContext({
+          stagedFiles: includedFiles,
+          existingItems: repoData.items,
+          resolvePath: finalRepoPath,
+        });
+        addedPaths = ctx.addedPaths;
+        modifiedPaths = ctx.modifiedPaths;
+        snippets = ctx.snippets;
+      } else {
+        modifiedPaths = lastUploadedPaths.slice(0, 150);
+      }
+    } else if (operation === "upload" || operation === "clean_replace") {
+      const ctx = await extractStagedUploadContext({
+        stagedFiles: includedFiles,
+        existingItems: repoData.items,
+        resolvePath: finalRepoPath,
+        treatAllAsNew: operation === "clean_replace" && Boolean(wipeInfo),
+      });
+      addedPaths = ctx.addedPaths;
+      modifiedPaths = ctx.modifiedPaths;
+      snippets = ctx.snippets;
+    } else if (operation === "wipe") {
+      const dirClean = cleanRelPath(targetDir);
+      deletedPaths = repoData.items
+        .filter(
+          (i) =>
+            i.type === "blob" &&
+            (!dirClean || i.path.startsWith(`${dirClean}/`)) &&
+            (!keepWorkflows || !i.path.startsWith(".github/"))
+        )
+        .map((i) => i.path)
+        .slice(0, 150);
+    }
+
+    const res = await fetch("/api/ai/commit-message", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        owner: repoData.owner,
+        repo: repoData.repo,
+        branch: activeBranch,
+        operation,
+        style,
+        addedPaths,
+        modifiedPaths,
+        deletedPaths,
+        snippets,
+        archiveName: sourceArchiveName || undefined,
+        targetFolder: cleanRelPath(targetDir) || undefined,
+        headBranch:
+          operation === "merge"
+            ? branchInfo?.branch || workBranch.trim() || "sse-gitbox"
+            : undefined,
+        baseBranch:
+          operation === "merge" ? repoData.defaultBranch || "main" : undefined,
+        deletedCount:
+          operation === "wipe"
+            ? deletedPaths.length
+            : wipeInfo?.deletedCount,
+      }),
+    });
+
+    const j = await res.json();
+    if (!res.ok) {
+      throw new Error(j.error || "Could not generate commit message.");
+    }
+    return {
+      title: String(j.title || ""),
+      description: String(j.description || ""),
+      provider: String(j.provider || ""),
+      model: String(j.model || ""),
+      fallback: Boolean(j.fallback),
+    };
+  }
+
   async function handleStep1Branch() {
     setBusy(true);
     setError(null);
@@ -442,9 +556,11 @@ export function UploadWizard({
           branch: activeWorkBranch,
           targetFolder: cleanRelPath(targetDir),
           keepPrefixes: keepWorkflows ? [".github"] : [],
-          message:
-            deleteMsg.trim() ||
-            `chore: clear files on ${activeWorkBranch} before upload`,
+          message: combineCommitMessage(
+            deleteMsg,
+            deleteDesc,
+            `chore: clear files on ${activeWorkBranch} before upload`
+          ),
         }),
       });
       const j = await res.json();
@@ -467,10 +583,18 @@ export function UploadWizard({
     setBusy(true);
     setError(null);
     try {
+      const uploadedFinalPaths = includedFiles.map((f) =>
+        finalRepoPath(f.relativePath)
+      );
       const res = await pushBlobsAndCommit({
         branch: activeWorkBranch,
-        message: uploadMsg.trim() || "feat: upload fresh files via SSE GitBox",
+        message: combineCommitMessage(
+          uploadMsg,
+          uploadDesc,
+          "feat: upload fresh files via SSE GitBox"
+        ),
       });
+      setLastUploadedPaths(uploadedFinalPaths);
       setUploadInfo(res);
       setStaged([]);
       setStep(4);
@@ -502,7 +626,11 @@ export function UploadWizard({
           repo: repoData.repo,
           base,
           head,
-          commitMessage: `Merge ${head} into ${base} via SSE GitBox`,
+          commitMessage: combineCommitMessage(
+            mergeMsg,
+            mergeDesc,
+            `Merge ${head} into ${base} via SSE GitBox`
+          ),
           deleteHeadBranch: deleteBranchAfterMerge,
         }),
       });
@@ -533,7 +661,11 @@ export function UploadWizard({
       const res = await pushBlobsAndCommit({
         branch: directBranch || repoData.branch,
         newBranch: directNewBranchEnabled ? directNewBranch.trim() : "",
-        message: directMsg.trim() || "Upload folder via SSE GitBox",
+        message: combineCommitMessage(
+          directMsg,
+          directDesc,
+          "Upload folder via SSE GitBox"
+        ),
         replaceFolder:
           directReplaceFolder && cleanRelPath(targetDir)
             ? cleanRelPath(targetDir)
@@ -970,29 +1102,27 @@ export function UploadWizard({
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="gb-text-secondary mb-1 block text-xs font-bold">
-                Folder Scope (blank = wipe entire branch)
-              </label>
-              <input
-                value={targetDir}
-                onChange={(e) => setTargetDir(e.target.value)}
-                placeholder="Leave blank to clear entire repo"
-                className="gb-input w-full rounded-xl px-3.5 py-2.5 font-mono text-xs"
-              />
-            </div>
-            <div>
-              <label className="gb-text-secondary mb-1 block text-xs font-bold">
-                Delete Commit Message
-              </label>
-              <input
-                value={deleteMsg}
-                onChange={(e) => setDeleteMsg(e.target.value)}
-                className="gb-input w-full rounded-xl px-3.5 py-2.5 text-xs"
-              />
-            </div>
+          <div>
+            <label className="gb-text-secondary mb-1 block text-xs font-bold">
+              Folder Scope (blank = wipe entire branch)
+            </label>
+            <input
+              value={targetDir}
+              onChange={(e) => setTargetDir(e.target.value)}
+              placeholder="Leave blank to clear entire repo"
+              className="gb-input w-full rounded-xl px-3.5 py-2.5 font-mono text-xs"
+            />
           </div>
+
+          <CommitMessageFields
+            titleLabel="Delete Commit Title"
+            title={deleteMsg}
+            description={deleteDesc}
+            disabled={busy}
+            onTitleChange={setDeleteMsg}
+            onDescriptionChange={setDeleteDesc}
+            onGenerate={(style) => requestAiCommit("wipe", style)}
+          />
 
           <label className="gb-text-secondary flex items-center gap-2 text-xs">
             <input
@@ -1084,16 +1214,16 @@ export function UploadWizard({
 
           {fileDropBlock}
 
-          <div>
-            <label className="gb-text-secondary mb-1 block text-xs font-bold">
-              Upload Commit Message
-            </label>
-            <input
-              value={uploadMsg}
-              onChange={(e) => setUploadMsg(e.target.value)}
-              className="gb-input w-full rounded-xl px-3.5 py-2.5 text-xs"
-            />
-          </div>
+          <CommitMessageFields
+            titleLabel="Upload Commit Title"
+            title={uploadMsg}
+            description={uploadDesc}
+            disabled={busy}
+            canGenerate={includedFiles.length > 0}
+            onTitleChange={setUploadMsg}
+            onDescriptionChange={setUploadDesc}
+            onGenerate={(style) => requestAiCommit("clean_replace", style)}
+          />
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <button
@@ -1189,7 +1319,18 @@ export function UploadWizard({
               </a>
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <div className="space-y-4 pt-2">
+              <CommitMessageFields
+                titleLabel="Merge Commit Title"
+                title={mergeMsg}
+                description={mergeDesc}
+                disabled={busy}
+                onTitleChange={setMergeMsg}
+                onDescriptionChange={setMergeDesc}
+                onGenerate={(style) => requestAiCommit("merge", style)}
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="gb-text-secondary flex items-center gap-2 text-xs">
                 <input
                   type="checkbox"
@@ -1225,6 +1366,7 @@ export function UploadWizard({
                   )}
                   Merge into {repoData.defaultBranch}
                 </button>
+              </div>
               </div>
             </div>
           )}
@@ -1290,7 +1432,7 @@ export function UploadWizard({
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="gb-text-secondary mb-1 block text-xs font-bold">
                 Target Branch
@@ -1314,18 +1456,18 @@ export function UploadWizard({
                 className="gb-input w-full rounded-xl px-3.5 py-2.5 font-mono text-xs"
               />
             </div>
-
-            <div>
-              <label className="gb-text-secondary mb-1 block text-xs font-bold">
-                Commit Message
-              </label>
-              <input
-                value={directMsg}
-                onChange={(e) => setDirectMsg(e.target.value)}
-                className="gb-input w-full rounded-xl px-3.5 py-2.5 text-xs"
-              />
-            </div>
           </div>
+
+          <CommitMessageFields
+            titleLabel="Commit Title"
+            title={directMsg}
+            description={directDesc}
+            disabled={busy}
+            canGenerate={includedFiles.length > 0}
+            onTitleChange={setDirectMsg}
+            onDescriptionChange={setDirectDesc}
+            onGenerate={(style) => requestAiCommit("upload", style)}
+          />
 
           <div className="gb-inset space-y-2.5 rounded-2xl p-4 text-xs">
             <label className="gb-text-secondary flex items-center gap-2">
