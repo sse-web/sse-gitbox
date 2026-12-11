@@ -437,8 +437,10 @@ export async function generateAiCommitMessage(
     process.env.OPENROUTER_MODEL || "openrouter/free"
   ).trim();
 
+  type AiProvider = "gemini" | "openai" | "groq" | "openrouter";
+
   const tryProvider = async (
-    name: "gemini" | "openai" | "groq" | "openrouter"
+    name: AiProvider
   ): Promise<GenerateCommitResult | null> => {
     try {
       if (name === "gemini" && geminiKey) {
@@ -532,13 +534,13 @@ export async function generateAiCommitMessage(
     return null;
   };
 
-  const defaultOrder: Array<"gemini" | "openai" | "groq" | "openrouter"> = [
+  const defaultOrder: AiProvider[] = [
     "gemini",
     "openai",
     "groq",
     "openrouter",
   ];
-  const order =
+  const order: AiProvider[] =
     preferred === "gemini" ||
     preferred === "openai" ||
     preferred === "groq" ||
