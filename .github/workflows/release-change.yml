@@ -1,0 +1,219 @@
+name: Auto Tag & Release from Changelog
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview tags and releases without creating them"
+        type: boolean
+        default: false
+      include_current_version:
+        description: "Also tag and release the current HEAD version in package.json"
+        type: boolean
+        default: true
+      only_changelog_versions:
+        description: "Only release versions that exist in CHANGELOG.md"
+        type: boolean
+        default: true
+  push:
+    branches:
+      - master
+      - main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-from-changelog
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Tag last commit per package.json version & create releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          INCLUDE_CURRENT: ${{ github.event_name == 'workflow_dispatch' && inputs.include_current_version || 'false' }}
+          ONLY_CHANGELOG: ${{ github.event_name == 'workflow_dispatch' && inputs.only_changelog_versions || 'true' }}
+        run: |
+          node <<'EOF'
+          const fs = require("fs");
+          const os = require("os");
+          const path = require("path");
+          const { execFileSync } = require("child_process");
+
+          const dryRun = process.env.DRY_RUN === "true";
+          const includeCurrent = process.env.INCLUDE_CURRENT === "true";
+          const onlyChangelog = process.env.ONLY_CHANGELOG === "true";
+
+          function run(cmd, args, opts = {}) {
+            return execFileSync(cmd, args, {
+              encoding: "utf8",
+              stdio: ["ignore", "pipe", "pipe"],
+              ...opts,
+            }).trim();
+          }
+
+          function compareSemver(a, b) {
+            const pa = a.split("-")[0].split(".").map(Number);
+            const pb = b.split("-")[0].split(".").map(Number);
+            for (let i = 0; i < 3; i++) {
+              const diff = (pa[i] || 0) - (pb[i] || 0);
+              if (diff !== 0) return diff;
+            }
+            return a.localeCompare(b);
+          }
+
+          // 1. Parse CHANGELOG.md sections (`## [2.5.1] - 2026-12-09`)
+          const changelogMap = new Map();
+          if (fs.existsSync("CHANGELOG.md")) {
+            const raw = fs.readFileSync("CHANGELOG.md", "utf8").replace(/\r\n/g, "\n");
+            const headingRe = /^##\s+\[?v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\]?(?:\s*-\s*.*)?$/gm;
+            const matches = [];
+            let m;
+            while ((m = headingRe.exec(raw)) !== null) {
+              matches.push({
+                version: m[1],
+                bodyStart: m.index + m[0].length,
+                headingStart: m.index,
+              });
+            }
+            for (let i = 0; i < matches.length; i++) {
+              const cur = matches[i];
+              const nextStart = i + 1 < matches.length ? matches[i + 1].headingStart : raw.length;
+              const notes = raw.slice(cur.bodyStart, nextStart).trim();
+              changelogMap.set(cur.version, notes);
+            }
+          }
+          console.log(`Found ${changelogMap.size} version(s) in CHANGELOG.md.`);
+
+          // 2. Walk commit history oldest -> newest and map each package.json version to its LAST commit
+          const commits = run("git", ["rev-list", "--reverse", "--first-parent", "HEAD"])
+            .split("\n")
+            .filter(Boolean);
+
+          const lastCommitByVersion = new Map();
+          const versionOrder = [];
+          let headVersion = null;
+
+          for (const sha of commits) {
+            let pkgRaw;
+            try {
+              pkgRaw = run("git", ["show", `${sha}:package.json`]);
+            } catch {
+              continue;
+            }
+            let version;
+            try {
+              const pkg = JSON.parse(pkgRaw);
+              version = typeof pkg.version === "string" ? pkg.version.trim().replace(/^v/, "") : "";
+            } catch {
+              continue;
+            }
+            if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) continue;
+
+            if (!lastCommitByVersion.has(version)) {
+              versionOrder.push(version);
+            }
+            // Overwriting on every subsequent commit with the same version lands on the LAST fix commit
+            lastCommitByVersion.set(version, sha);
+            headVersion = version;
+          }
+
+          console.log(`Scanned ${commits.length} commits; current HEAD version: ${headVersion || "none"}`);
+
+          // 3. Build target release list
+          const existingTags = new Set(
+            run("git", ["tag", "-l"]).split("\n").filter(Boolean)
+          );
+
+          const targets = versionOrder.filter((ver) => {
+            if (onlyChangelog && !changelogMap.has(ver)) return false;
+            if (!includeCurrent && ver === headVersion) {
+              console.log(`Skipping current HEAD version v${ver} (waiting for next version bump).`);
+              return false;
+            }
+            return true;
+          });
+
+          if (targets.length === 0) {
+            console.log("No versions eligible for release.");
+            process.exit(0);
+          }
+
+          const highestVersion = [...targets].sort(compareSemver).at(-1);
+
+          // 4. Create missing tags & GitHub Releases
+          for (const ver of targets) {
+            const tag = `v${ver}`;
+            const sha = lastCommitByVersion.get(ver);
+            const shortSha = sha.slice(0, 7);
+            const isLatest = ver === highestVersion;
+            const notes = changelogMap.get(ver) || `Release ${tag}`;
+
+            const tagExists = existingTags.has(tag);
+            let releaseExists = false;
+            try {
+              run("gh", ["release", "view", tag]);
+              releaseExists = true;
+            } catch {
+              releaseExists = false;
+            }
+
+            console.log(
+              `[${tag}] target=${shortSha} | tagExists=${tagExists} | releaseExists=${releaseExists} | latest=${isLatest}`
+            );
+
+            if (dryRun) continue;
+
+            if (!tagExists) {
+              run("git", ["tag", "-a", tag, sha, "-m", `Release ${tag}`]);
+              run("git", ["push", "origin", `refs/tags/${tag}`]);
+              console.log(`  -> Created and pushed tag ${tag} at ${shortSha}`);
+            }
+
+            if (!releaseExists) {
+              const notesPath = path.join(os.tmpdir(), `release-notes-${ver}.md`);
+              fs.writeFileSync(notesPath, notes + "\n", "utf8");
+              run("gh", [
+                "release",
+                "create",
+                tag,
+                "--title",
+                tag,
+                "--notes-file",
+                notesPath,
+                isLatest ? "--latest=true" : "--latest=false",
+              ]);
+              console.log(`  -> Published GitHub Release ${tag}`);
+            }
+          }
+
+          // 5. Report any CHANGELOG.md versions that never appeared in package.json history
+          const missingFromPkg = [...changelogMap.keys()].filter(
+            (ver) => !lastCommitByVersion.has(ver)
+          );
+          if (missingFromPkg.length > 0) {
+            console.log(
+              `\nNote: These CHANGELOG.md versions were never set in package.json history and were skipped: ${missingFromPkg.join(", ")}`
+            );
+          }
+          EOF
