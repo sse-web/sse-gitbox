@@ -15,6 +15,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import { SseFileIcon } from "@/components/SseFileIcons";
 import type { RepoTreeResponse } from "@/lib/types";
 
 export function DeleteWizard({
@@ -319,6 +320,7 @@ export function DeleteWizard({
                       >
                         {checked && <Check className="h-3 w-3" />}
                       </span>
+                      <SseFileIcon filename={b.path} className="h-4 w-4 shrink-0" />
                       <code className="gb-text-primary truncate font-mono text-[11px]">
                         {b.path}
                       </code>

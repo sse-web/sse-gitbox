@@ -11,7 +11,7 @@ export async function GET() {
       {
         ok: true,
         service: "SSE GitBox",
-        version: "3.2.0",
+        version: "3.3.0",
         db: "not_configured",
       },
       { headers: { "Cache-Control": "no-store" } }

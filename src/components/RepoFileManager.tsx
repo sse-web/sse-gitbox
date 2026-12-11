@@ -13,16 +13,10 @@ import {
   Copy,
   Download,
   Eye,
-  File,
-  FileCode2,
-  FileJson,
-  FileText,
-  Folder,
   FolderOpen,
   FolderTree,
   FolderUp,
   Home,
-  Image as ImageIcon,
   LayoutGrid,
   List,
   Loader2,
@@ -36,6 +30,7 @@ import {
   CodeViewerPanel,
   type ViewingFileState,
 } from "@/components/CodeViewerPanel";
+import { SseFileIcon, SseFolderIcon } from "@/components/SseFileIcons";
 import type { GitTreeItem, RepoTreeResponse } from "@/lib/types";
 
 function formatBytes(bytes: number): string {
@@ -71,29 +66,7 @@ function mimeForImage(path: string): string {
   return "image/png";
 }
 
-function FileIcon({
-  filename,
-  className = "h-[18px] w-[18px]",
-}: {
-  filename: string;
-  className?: string;
-}) {
-  const lower = filename.toLowerCase();
-  const ext = lower.includes(".") ? lower.split(".").pop() || "" : "";
-  if (["png", "jpg", "jpeg", "gif", "svg", "webp", "ico"].includes(ext)) {
-    return <ImageIcon className={`${className} text-purple-400`} />;
-  }
-  if (["json", "jsonc"].includes(ext)) {
-    return <FileJson className={`${className} text-amber-400`} />;
-  }
-  if (["md", "mdx", "txt", "license", "env"].includes(ext) || lower.startsWith(".env")) {
-    return <FileText className={`${className} text-slate-400`} />;
-  }
-  if (["ts", "tsx", "js", "jsx", "mjs", "py", "go", "rs", "java", "kt", "c", "cpp", "css", "html", "yml", "yaml", "sh"].includes(ext)) {
-    return <FileCode2 className={`${className} text-slate-400`} />;
-  }
-  return <File className={`${className} text-slate-500`} />;
-}
+
 
 interface DirEntry {
   name: string;
@@ -646,11 +619,11 @@ export function RepoFileManager({
                 onClick={() => navigateToDir(node.path)}
                 className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
               >
-                {isCurrent || isExpanded ? (
-                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-blue-400" />
-                ) : (
-                  <Folder className="h-3.5 w-3.5 shrink-0 text-blue-400/90" />
-                )}
+                <SseFolderIcon
+                  folderName={node.name}
+                  open={isCurrent || isExpanded}
+                  className="h-4 w-4 shrink-0"
+                />
                 <span className="truncate">{node.name}</span>
               </button>
             </div>
@@ -992,11 +965,14 @@ export function RepoFileManager({
                         className="flex min-w-0 flex-1 items-center gap-3 text-left"
                       >
                         {entry.type === "tree" ? (
-                          <Folder className="h-[18px] w-[18px] shrink-0 text-blue-400" />
+                          <SseFolderIcon
+                            folderName={entry.name}
+                            className="h-5 w-5 shrink-0"
+                          />
                         ) : (
-                          <FileIcon
+                          <SseFileIcon
                             filename={entry.name}
-                            className="h-[18px] w-[18px] shrink-0"
+                            className="h-5 w-5 shrink-0"
                           />
                         )}
                         <span className="gb-text-primary truncate text-[13.5px] font-medium hover:text-blue-400">
@@ -1056,9 +1032,15 @@ export function RepoFileManager({
                           className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-500/10"
                         >
                           {entry.type === "tree" ? (
-                            <Folder className="h-5 w-5 text-blue-400" />
+                            <SseFolderIcon
+                              folderName={entry.name}
+                              className="h-6 w-6"
+                            />
                           ) : (
-                            <FileIcon filename={entry.name} className="h-5 w-5" />
+                            <SseFileIcon
+                              filename={entry.name}
+                              className="h-6 w-6"
+                            />
                           )}
                         </button>
 

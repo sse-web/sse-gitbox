@@ -10,6 +10,7 @@ import {
   Loader2,
   WrapText,
 } from "lucide-react";
+import { SseFileIcon } from "@/components/SseFileIcons";
 import { useThemeMode } from "@/components/ThemeProvider";
 import {
   detectLanguageFromPath,
@@ -148,6 +149,8 @@ export function CodeViewerPanel({
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
+
+          <SseFileIcon filename={file.path} className="h-5 w-5 shrink-0" />
 
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">

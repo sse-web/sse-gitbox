@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.3.0] - 2026-12-11
+
+### Added
+- **SSE Icons (`sse-mui:`) File & Folder Icons Across GitBox:**
+  - Added cached server-side icon proxy (`GET /api/sse-icons/[iconId]`) fetching optimized SVGs from **SSE Icons** (`https://sse-icons.vercel.app`, default pack `sse-mui`) with `inline=1` (preserves download stats), in-memory hit/miss caching, 7-day CDN cache headers, and single-request fallback resolution.
+  - Added `src/lib/sse-icon-map.ts` mapping 100+ exact filenames (`package.json`, `next.config.*`, `tsconfig.json`, `vercel.json`, `turbo.json`, `Dockerfile`, `.gitignore`, `.env`, `CHANGELOG.md`, etc.), compound extensions (`.d.ts`, `.test.tsx`, `.stories.tsx`), 80+ file extensions, 60+ named folders (closed & open states), and automatic `-light` theme variants.
+  - Added `SseFileIcon` and `SseFolderIcon` (`src/components/SseFileIcons.tsx`) with automatic Lucide icon fallback if offline or unavailable.
+
+### Changed
+- **File Manager, Code Viewer & Wizards:** Replaced generic monochrome Lucide icons with crisp `sse-mui:` SVGs across `RepoFileManager` (Directory Tree Sidebar, List View, and Grid View), `CodeViewerPanel` header, `UploadWizard` staged file list, and `DeleteWizard` file picker.
+- Updated `package.json`, `/api/endpoints`, `/api/health`, `README.md`, and `.env.example` version to `3.3.0`.
+
+---
+
 ## [3.2.0] - 2026-12-10
 
 ### Changed

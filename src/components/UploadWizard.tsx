@@ -22,6 +22,7 @@ import {
   UploadCloud,
   Zap,
 } from "lucide-react";
+import { SseFileIcon } from "@/components/SseFileIcons";
 import type { RepoTreeResponse, StagedUploadFile } from "@/lib/types";
 
 const IGNORED_SEGMENTS = new Set([
@@ -681,6 +682,10 @@ export function UploadWizard({
                     >
                       {f.included && <Check className="h-3 w-3" />}
                     </span>
+                    <SseFileIcon
+                      filename={f.relativePath}
+                      className="h-4 w-4 shrink-0"
+                    />
                     <code className="gb-text-primary truncate font-mono text-[11px]">
                       {finalRepoPath(f.relativePath)}
                     </code>
