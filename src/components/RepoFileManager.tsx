@@ -852,7 +852,7 @@ export function RepoFileManager({
 
       {/* Main Obsidian File Manager Panel (matching 54086.jpg & 54087.jpg) */}
       <div className="gb-card overflow-hidden rounded-2xl">
-        <div className="flex min-h-[400px]">
+        <div className="flex">
           {/* Desktop Folder Tree Sidebar */}
           {sidebarOpen && folderTree.length > 0 && (
             <aside className="gb-divider hidden w-60 shrink-0 border-r p-3 lg:block">

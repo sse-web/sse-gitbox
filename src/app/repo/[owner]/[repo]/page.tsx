@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -43,9 +43,12 @@ function RepoWorkspaceInner() {
 
   const [activeTab, setActiveTab] = useState<"files" | "upload" | "delete">("files");
   const [pendingDeletePaths, setPendingDeletePaths] = useState<string[]>([]);
+  const loadedTreeKeyRef = useRef<string>("");
 
   const loadTree = useCallback(
     async (targetBranch?: string, targetPath?: string) => {
+      const requestKey = `${owner}/${repo}@${targetBranch || ""}`;
+      loadedTreeKeyRef.current = requestKey;
       setLoading(true);
       setError(null);
       try {
@@ -61,6 +64,9 @@ function RepoWorkspaceInner() {
           return;
         }
         const data = j as RepoTreeResponse;
+        loadedTreeKeyRef.current = `${owner}/${repo}@${
+          data.branch === data.defaultBranch ? "" : data.branch
+        }`;
         setRepoData(data);
         if (targetPath !== undefined) {
           setCurrentDir(targetPath);
@@ -99,9 +105,19 @@ function RepoWorkspaceInner() {
     [owner, repo]
   );
 
+  // Fetch GitHub tree ONLY when owner, repo, or branch actually changes (never on ?path= folder navigation!)
   useEffect(() => {
+    const targetKey = `${owner}/${repo}@${initialBranch}`;
+    if (loadedTreeKeyRef.current === targetKey) {
+      return;
+    }
     void loadTree(initialBranch || undefined, initialPath);
-  }, [loadTree, initialBranch, initialPath]);
+  }, [owner, repo, initialBranch, initialPath, loadTree]);
+
+  // Keep currentDir synced with ?path= for browser Back/Forward navigation
+  useEffect(() => {
+    setCurrentDir(initialPath);
+  }, [initialPath]);
 
   useEffect(() => {
     if (auth && !auth.loggedIn && activeTab !== "files") {
@@ -404,7 +420,7 @@ function RepoWorkspaceInner() {
                 </div>
               ) : activeTab === "upload" ? (
                 <UploadWizard
-                  key={`up-${repoData.owner}/${repoData.repo}@${repoData.branch}`}
+                  key={`up-${repoData.owner}/${repoData.repo}`}
                   repoData={repoData}
                   initialTargetDir={currentDir}
                   onCommitSuccess={(nextBranch) => {
@@ -415,7 +431,7 @@ function RepoWorkspaceInner() {
                 />
               ) : (
                 <DeleteWizard
-                  key={`del-${repoData.owner}/${repoData.repo}@${repoData.branch}@${pendingDeletePaths.join(",")}`}
+                  key={`del-${repoData.owner}/${repoData.repo}`}
                   repoData={repoData}
                   initialSelectedPaths={pendingDeletePaths}
                   onDeleteComplete={(nextBranch) => {

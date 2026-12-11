@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.3.2] - 2026-12-11
+
+### Fixed
+- **Compact Code Viewer & File List Heights (`CodeViewerPanel.tsx`, `RepoFileManager.tsx`):** Removed forced `min-h-[380px]` on the code viewer and `min-h-[400px]` on the file table so short files (e.g. 3–4 line configs) and small folders close tightly right beneath their last line without wasted empty space; added a clean empty-file state for 0-byte files and fixed mobile metadata truncation (`Night...`).
+- **Phantom Trailing Blank Line (`src/lib/syntax-highlight.ts`):** Stripped a single trailing EOF newline before line splitting and Shiki highlighting so files ending in `\n` no longer display an extra empty numbered line at the bottom.
+- **Eliminated Redundant GitHub API Fetches on Folder Navigation (`/repo/[owner]/[repo]/page.tsx`):** Tracked the loaded `owner/repo@branch` key so opening folders (`?path=...`) switches directories instantaneously in memory without re-fetching `/api/github/tree`.
+- **Preserved Upload Step 4 (PR / Merge) & Delete Summary Screens (`/repo/[owner]/[repo]/page.tsx`, `DeleteWizard.tsx`):** Removed branch and selection dependencies from wizard React `key` props so pushing a commit on `sse-gitbox` no longer remounts the wizard back to Step 1 while the branch tree refreshes.
+- **Mobile Branch Switcher Keyboard Popup (`BranchDropdown.tsx`):** Removed `autoFocus` from the branch search input so tapping the branch dropdown on mobile does not force the on-screen keyboard over the branch list.
+- **Auto-SSO Default (`src/lib/github-session.ts`):** Changed `NEXT_PUBLIC_AUTO_SSO` default to `false` so unauthenticated visitors stay on public download pages until clicking Sign In.
+
+### Changed
+- **Custom Branch Dropdown in Direct Upload (`UploadWizard.tsx`):** Replaced the native `<select>` branch picker with `BranchDropdown` and added a same-branch guard before merging.
+- Updated `package.json`, `/api/endpoints`, and `/api/health` version to `3.3.2`.
+
+---
+
 ## [3.3.1] - 2026-12-11
 
 ### Fixed

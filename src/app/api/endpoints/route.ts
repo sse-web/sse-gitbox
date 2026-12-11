@@ -23,7 +23,7 @@ export async function GET() {
     {
       ok: true,
       service: "SSE GitBox",
-      version: "3.3.1",
+      version: "3.3.2",
       discoveryMode: mode,
       baseUrl: getAppBaseUrl(),
       totalEndpoints: endpoints.length,

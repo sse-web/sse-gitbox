@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import JSZip from "jszip";
 import {
   AlertTriangle,
@@ -22,6 +22,7 @@ import {
   UploadCloud,
   Zap,
 } from "lucide-react";
+import { BranchDropdown } from "@/components/BranchDropdown";
 import { SseFileIcon } from "@/components/SseFileIcons";
 import type { RepoTreeResponse, StagedUploadFile } from "@/lib/types";
 
@@ -129,6 +130,11 @@ export function UploadWizard({
 
   // Direct Upload (2 steps)
   const [directBranch, setDirectBranch] = useState(repoData.branch);
+  useEffect(() => {
+    setDirectBranch((prev) =>
+      repoData.branches.includes(prev) ? prev : repoData.branch
+    );
+  }, [repoData.branch, repoData.branches]);
   const [directNewBranchEnabled, setDirectNewBranchEnabled] = useState(false);
   const [directNewBranch, setDirectNewBranch] = useState("");
   const [directReplaceFolder, setDirectReplaceFolder] = useState(false);
@@ -480,6 +486,10 @@ export function UploadWizard({
   async function handleStep4Merge() {
     const head = branchInfo?.branch || workBranch.trim() || "sse-gitbox";
     const base = repoData.defaultBranch || "main";
+    if (head === base) {
+      setError(`Your upload is already on "${base}" — no merge needed.`);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -1285,17 +1295,12 @@ export function UploadWizard({
               <label className="gb-text-secondary mb-1 block text-xs font-bold">
                 Target Branch
               </label>
-              <select
-                value={directBranch}
-                onChange={(e) => setDirectBranch(e.target.value)}
-                className="gb-input w-full rounded-xl px-3 py-2.5 font-mono text-xs font-bold"
-              >
-                {repoData.branches.map((b) => (
-                  <option key={b} value={b} className="bg-slate-900 text-white">
-                    {b}
-                  </option>
-                ))}
-              </select>
+              <BranchDropdown
+                branches={repoData.branches}
+                activeBranch={directBranch}
+                defaultBranch={repoData.defaultBranch}
+                onSelect={setDirectBranch}
+              />
             </div>
 
             <div>

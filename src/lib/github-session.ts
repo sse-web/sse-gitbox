@@ -99,7 +99,7 @@ export function isSseOAuthConfigured(): boolean {
 export function isAutoSsoEnabled(): boolean {
   if (!isSseOAuthConfigured()) return false;
   return (
-    (process.env.NEXT_PUBLIC_AUTO_SSO || "true").trim().toLowerCase() !== "false"
+    (process.env.NEXT_PUBLIC_AUTO_SSO || "false").trim().toLowerCase() === "true"
   );
 }
 

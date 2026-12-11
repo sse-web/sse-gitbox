@@ -11,7 +11,7 @@ export async function GET() {
       {
         ok: true,
         service: "SSE GitBox",
-        version: "3.3.1",
+        version: "3.3.2",
         db: "not_configured",
       },
       { headers: { "Cache-Control": "no-store" } }
@@ -25,7 +25,7 @@ export async function GET() {
       {
         ok: true,
         service: "SSE GitBox",
-        version: "3.3.1",
+        version: "3.3.2",
         db: "connected",
       },
       { headers: { "Cache-Control": "no-store" } }
@@ -35,7 +35,7 @@ export async function GET() {
       {
         ok: false,
         service: "SSE GitBox",
-        version: "3.3.1",
+        version: "3.3.2",
         db: "error",
         error: err instanceof Error ? err.message : "Database error",
       },

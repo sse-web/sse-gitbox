@@ -185,16 +185,18 @@ export function CodeViewerPanel({
 
         {/* Row 2 on mobile (Metadata left + Actions right) / Right Controls on desktop */}
         <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-end">
-          <div className="gb-text-muted flex min-w-0 items-center gap-1.5 truncate whitespace-nowrap font-mono text-[10px] sm:hidden">
+          <div className="gb-text-muted flex min-w-0 items-center gap-1.5 whitespace-nowrap font-mono text-[10px] sm:hidden">
             <span>{formatBytes(file.size)}</span>
             {lineCount > 0 && (
               <>
                 <span>·</span>
-                <span>{lineCount}L</span>
+                <span>{lineCount} {lineCount === 1 ? "line" : "lines"}</span>
+              </>
+            )}
+            {highlighting && (
+              <>
                 <span>·</span>
-                <span className="truncate">
-                  {highlighting ? "..." : activeThemeName}
-                </span>
+                <span>...</span>
               </>
             )}
           </div>
@@ -264,19 +266,19 @@ export function CodeViewerPanel({
         </div>
       </div>
 
-      {/* Code / Image Content Body */}
-      <div className="gb-code-view min-h-[380px] max-h-[75vh] overflow-auto">
+      {/* Code / Image Content Body — Hugs short files cleanly, scrolls long files */}
+      <div className="gb-code-view max-h-[75vh] overflow-auto">
         {file.loading ? (
-          <div className="gb-text-muted flex items-center justify-center gap-2 py-24 text-xs">
+          <div className="gb-text-muted flex items-center justify-center gap-2 py-12 text-xs">
             <Loader2 className="h-4 w-4 animate-spin text-blue-400" />
             Loading file...
           </div>
         ) : file.error ? (
-          <div className="py-16 text-center text-xs text-rose-400">
+          <div className="py-10 text-center text-xs text-rose-400">
             {file.error}
           </div>
         ) : file.imageUrl ? (
-          <div className="flex flex-col items-center justify-center gap-4 p-8">
+          <div className="flex flex-col items-center justify-center gap-4 p-6">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={file.imageUrl}
@@ -285,7 +287,7 @@ export function CodeViewerPanel({
             />
           </div>
         ) : file.binary ? (
-          <div className="gb-text-muted space-y-3 py-20 text-center text-xs">
+          <div className="gb-text-muted space-y-3 py-12 text-center text-xs">
             <p>{file.content}</p>
             <button
               type="button"
@@ -296,26 +298,37 @@ export function CodeViewerPanel({
               Download File
             </button>
           </div>
+        ) : activeLines.length === 0 ? (
+          <div className="gb-text-muted py-8 text-center font-mono text-xs">
+            Empty file (0 bytes)
+          </div>
         ) : (
           <table className="shiki w-full border-collapse font-mono text-[12.5px] leading-[1.65] sm:text-[13px]">
             <tbody>
-              {activeLines.map((lineHtml, idx) => (
-                <tr key={idx} className="gb-code-row">
-                  <td className="gb-code-gutter w-12 select-none px-3 py-0 text-right align-top text-[11px] sm:w-14">
-                    {idx + 1}
-                  </td>
-                  <td
-                    className={`px-4 py-0 align-top ${
-                      wordWrap
-                        ? "whitespace-pre-wrap break-all"
-                        : "whitespace-pre"
-                    }`}
-                    dangerouslySetInnerHTML={{
-                      __html: lineHtml || "&#8203;",
-                    }}
-                  />
-                </tr>
-              ))}
+              {activeLines.map((lineHtml, idx) => {
+                const edgePad = `${idx === 0 ? "pt-2.5" : "pt-0"} ${
+                  idx === activeLines.length - 1 ? "pb-2.5" : "pb-0"
+                }`;
+                return (
+                  <tr key={idx} className="gb-code-row">
+                    <td
+                      className={`gb-code-gutter w-11 select-none px-3 text-right align-top text-[11px] sm:w-14 ${edgePad}`}
+                    >
+                      {idx + 1}
+                    </td>
+                    <td
+                      className={`px-3.5 align-top sm:px-4 ${edgePad} ${
+                        wordWrap
+                          ? "whitespace-pre-wrap break-all"
+                          : "whitespace-pre"
+                      }`}
+                      dangerouslySetInnerHTML={{
+                        __html: lineHtml || "&#8203;",
+                      }}
+                    />
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}

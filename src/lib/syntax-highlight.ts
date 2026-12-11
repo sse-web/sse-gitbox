@@ -105,16 +105,20 @@ export function detectLanguageFromPath(filePath: string): {
   return { lang: "text", label: ext ? ext.toUpperCase() : "Text" };
 }
 
+function normalizeCodeText(code: string): string {
+  // Normalize CRLF -> LF and strip a single trailing EOF newline so 3-line files don't render a blank line 4
+  return code.replace(/\r\n/g, "\n").replace(/\n$/, "");
+}
+
 export function escapePlainCodeLines(code: string): string[] {
-  return code
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((line) =>
-      line
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-    );
+  const normalized = normalizeCodeText(code);
+  if (normalized.length === 0) return [];
+  return normalized.split("\n").map((line) =>
+    line
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+  );
 }
 
 let highlighterPromise: Promise<Highlighter> | null = null;
@@ -176,8 +180,15 @@ export async function highlightCodeLines(
   code: string,
   filePath: string
 ): Promise<{ linesHtml: string[]; languageLabel: string }> {
-  const normalized = code.replace(/\r\n/g, "\n");
+  const normalized = normalizeCodeText(code);
   const detected = detectLanguageFromPath(filePath);
+
+  if (normalized.length === 0) {
+    return {
+      linesHtml: [],
+      languageLabel: detected.label,
+    };
+  }
 
   // Skip heavy TextMate tokenization on huge files (> 250 KB) to keep mobile UI instant
   if (normalized.length > 250_000 || detected.lang === "text") {

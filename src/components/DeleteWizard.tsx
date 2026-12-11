@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -64,6 +64,20 @@ export function DeleteWizard({
     commitSha: string;
     commitUrl: string;
   } | null>(null);
+
+  // If user selects files in File Manager and clicks Delete, preload them without unmounting wizard state
+  useEffect(() => {
+    if (initialSelectedPaths.length > 0) {
+      setDeleteScope("selected");
+      setSelectedPaths(new Set(initialSelectedPaths));
+      setCommitMessage(
+        `Delete ${initialSelectedPaths.length} file(s) via SSE GitBox`
+      );
+      setResult(null);
+      setError(null);
+      setStep(2);
+    }
+  }, [initialSelectedPaths]);
 
   const allBlobs = useMemo(
     () => repoData.items.filter((i) => i.type === "blob"),
