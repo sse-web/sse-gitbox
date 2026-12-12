@@ -10,6 +10,7 @@ import {
   Check,
   CheckCircle2,
   ExternalLink,
+  FileDiff,
   FilePlus2,
   FolderUp,
   GitBranch,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 import { BranchDropdown } from "@/components/BranchDropdown";
 import { CommitMessageFields } from "@/components/CommitMessageFields";
+import { FileDiffModal } from "@/components/FileDiffModal";
 import { SseFileIcon } from "@/components/SseFileIcons";
 import type { CommitStyle } from "@/lib/ai-commit";
 import {
@@ -95,6 +97,8 @@ export function UploadWizard({
   const folderInputRef = useRef<HTMLInputElement>(null);
   const zipInputRef = useRef<HTMLInputElement>(null);
   const filesInputRef = useRef<HTMLInputElement>(null);
+  const blobTextCacheRef = useRef<Map<string, string | null>>(new Map());
+  const [diffModalIndex, setDiffModalIndex] = useState<number | null>(null);
 
   const [mode, setMode] = useState<"clean_replace" | "direct">(
     repoData.emptyRepo ? "direct" : "clean_replace"
@@ -349,6 +353,11 @@ export function UploadWizard({
     }
     return staged;
   }, [staged, diffFilter]);
+
+  const changedStagedFiles = useMemo(
+    () => staged.filter((f) => f.diffStatus !== "unchanged"),
+    [staged]
+  );
 
   const totalBytes = useMemo(
     () => includedFiles.reduce((acc, f) => acc + f.size, 0),
@@ -715,31 +724,46 @@ export function UploadWizard({
       path: string;
       status: "added" | "modified";
       content: string;
+      isDiff?: boolean;
+      additions?: number;
+      deletions?: number;
     }> = [];
+    let totalAdditions: number | undefined;
+    let totalDeletions: number | undefined;
 
     if (operation === "merge") {
       if (includedFiles.length > 0) {
         const ctx = await extractStagedUploadContext({
           stagedFiles: includedFiles,
-          existingItems: repoData.items,
+          existingItems: activeTreeItems,
           resolvePath: finalRepoPath,
+          owner: repoData.owner,
+          repo: repoData.repo,
+          blobTextCache: blobTextCacheRef.current,
         });
         addedPaths = ctx.addedPaths;
         modifiedPaths = ctx.modifiedPaths;
         snippets = ctx.snippets;
+        totalAdditions = ctx.totalAdditions;
+        totalDeletions = ctx.totalDeletions;
       } else {
         modifiedPaths = lastUploadedPaths.slice(0, 150);
       }
     } else if (operation === "upload" || operation === "clean_replace") {
       const ctx = await extractStagedUploadContext({
         stagedFiles: includedFiles,
-        existingItems: repoData.items,
+        existingItems: activeTreeItems,
         resolvePath: finalRepoPath,
-        treatAllAsNew: operation === "clean_replace" && Boolean(wipeInfo),
+        treatAllAsNew: false,
+        owner: repoData.owner,
+        repo: repoData.repo,
+        blobTextCache: blobTextCacheRef.current,
       });
       addedPaths = ctx.addedPaths;
       modifiedPaths = ctx.modifiedPaths;
       snippets = ctx.snippets;
+      totalAdditions = ctx.totalAdditions;
+      totalDeletions = ctx.totalDeletions;
     } else if (operation === "wipe") {
       const dirClean = cleanRelPath(targetDir);
       deletedPaths = repoData.items
@@ -767,6 +791,8 @@ export function UploadWizard({
         modifiedPaths,
         deletedPaths,
         snippets,
+        ...(typeof totalAdditions === "number" ? { totalAdditions } : {}),
+        ...(typeof totalDeletions === "number" ? { totalDeletions } : {}),
         archiveName: sourceArchiveName || undefined,
         targetFolder: cleanRelPath(targetDir) || undefined,
         headBranch:
@@ -1114,6 +1140,16 @@ export function UploadWizard({
                     Saved {formatBytes(diffStats.savedBytes)} upload
                   </span>
                 )}
+                {changedStagedFiles.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDiffModalIndex(0)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-blue-500/45 bg-blue-600/15 px-2.5 py-0.5 text-[10px] font-extrabold text-blue-400 transition hover:bg-blue-600 hover:text-white"
+                  >
+                    <FileDiff className="h-3 w-3" />
+                    Review Git Diff ({changedStagedFiles.length})
+                  </button>
+                )}
               </div>
 
               {diffStats.unchangedCount > 0 && (
@@ -1262,7 +1298,23 @@ export function UploadWizard({
                         {finalRepoPath(f.relativePath)}
                       </code>
                     </button>
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {f.diffStatus !== "unchanged" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const idx = changedStagedFiles.findIndex(
+                              (c) => c.id === f.id
+                            );
+                            if (idx >= 0) setDiffModalIndex(idx);
+                          }}
+                          title={`Inspect Git diff for ${finalRepoPath(f.relativePath)}`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-blue-500/40 bg-blue-600/10 px-2 py-0.5 text-[10px] font-extrabold text-blue-400 transition hover:bg-blue-600 hover:text-white"
+                        >
+                          <FileDiff className="h-3 w-3" />
+                          <span>Diff</span>
+                        </button>
+                      )}
                       {statusBadge}
                       <span
                         className={`font-mono text-[10px] ${
@@ -1935,15 +1987,27 @@ export function UploadWizard({
                   </>
                 )}
               </div>
-              <label className="flex items-center gap-1.5 font-semibold text-emerald-400">
-                <input
-                  type="checkbox"
-                  checked={skipUnchanged}
-                  onChange={(e) => setSkipUnchanged(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-emerald-500"
-                />
-                Skip unchanged
-              </label>
+              <div className="flex items-center gap-2">
+                {changedStagedFiles.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDiffModalIndex(0)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-blue-500/45 bg-blue-600/15 px-2.5 py-1 text-[10px] font-extrabold text-blue-400 transition hover:bg-blue-600 hover:text-white"
+                  >
+                    <FileDiff className="h-3 w-3" />
+                    Inspect Diff ({changedStagedFiles.length})
+                  </button>
+                )}
+                <label className="flex items-center gap-1.5 font-semibold text-emerald-400">
+                  <input
+                    type="checkbox"
+                    checked={skipUnchanged}
+                    onChange={(e) => setSkipUnchanged(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-emerald-500"
+                  />
+                  Skip unchanged
+                </label>
+              </div>
             </div>
           )}
 
@@ -2022,6 +2086,25 @@ export function UploadWizard({
           </div>
         </section>
       )}
+
+      <FileDiffModal
+        open={diffModalIndex !== null}
+        owner={repoData.owner}
+        repo={repoData.repo}
+        files={changedStagedFiles}
+        activeIndex={diffModalIndex ?? 0}
+        resolvePath={finalRepoPath}
+        blobTextCache={blobTextCacheRef.current}
+        onClose={() => setDiffModalIndex(null)}
+        onSelectIndex={(idx) => setDiffModalIndex(idx)}
+        onToggleInclude={(fileId) =>
+          setStaged((prev) =>
+            prev.map((x) =>
+              x.id === fileId ? { ...x, included: !x.included } : x
+            )
+          )
+        }
+      />
     </div>
   );
 }

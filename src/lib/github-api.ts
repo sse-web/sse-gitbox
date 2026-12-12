@@ -8,7 +8,7 @@ export function buildGitHubHeaders(
   const headers: Record<string, string> = {
     Accept: accept,
     "X-GitHub-Api-Version": GITHUB_API_VERSION,
-    "User-Agent": "SSE-GitBox/3.6",
+    "User-Agent": "SSE-GitBox/3.7",
   };
   if (token && token.trim()) {
     headers.Authorization = `Bearer ${token.trim()}`;
@@ -119,6 +119,47 @@ export function parseGitHubInput(raw: string): {
   } catch {
     return null;
   }
+}
+
+/**
+ * Parses an organization or GitHub username input such as:
+ * - `sse-web` or `@sse-web`
+ * - `repos/sse-web` or `/repos/sse-web`
+ * - `https://github.com/sse-web` or `github.com/orgs/sse-web/repositories`
+ */
+export function parseGitHubOwnerInput(raw: string): string | null {
+  const input = (raw || "").trim().replace(/^@+/, "").replace(/\/+$/, "");
+  if (!input) return null;
+
+  // Bare username/org name
+  if (isValidRepoSegment(input) && !input.includes(".")) {
+    return input;
+  }
+
+  // Shorthand `repos/<username>` or `/repos/<username>`
+  const reposMatch = input.match(/^\/?repos\/([a-zA-Z0-9._-]+)$/i);
+  if (reposMatch && isValidRepoSegment(reposMatch[1])) {
+    return reposMatch[1];
+  }
+
+  try {
+    const url = new URL(/^https?:\/\//i.test(input) ? input : `https://${input}`);
+    if (!/(^|\.)github\.com$/i.test(url.hostname)) return null;
+    const segs = url.pathname.split("/").filter(Boolean);
+    if (segs.length === 1 && isValidRepoSegment(segs[0])) {
+      return segs[0];
+    }
+    if (
+      segs.length >= 2 &&
+      segs[0].toLowerCase() === "orgs" &&
+      isValidRepoSegment(segs[1])
+    ) {
+      return segs[1];
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
 }
 
 export function sanitizeRepoPath(raw: string): string {

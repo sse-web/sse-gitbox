@@ -166,7 +166,13 @@ function RepoWorkspaceInner() {
 
               <div className="flex min-w-0 items-center gap-1.5 font-mono text-sm font-bold sm:text-[15px]">
                 <FolderGit2 className="h-4 w-4 shrink-0 text-blue-400" />
-                <span className="gb-text-muted truncate">{owner}</span>
+                <Link
+                  href={`/repos/${encodeURIComponent(owner)}`}
+                  title={`Browse all repositories for @${owner}`}
+                  className="gb-text-muted truncate transition hover:text-blue-400 hover:underline"
+                >
+                  {owner}
+                </Link>
                 <span className="gb-text-muted">/</span>
                 <span className="gb-text-primary truncate">{repo}</span>
               </div>

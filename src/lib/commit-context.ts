@@ -1,4 +1,9 @@
 import type { CommitCodeSnippet } from "@/lib/ai-commit";
+import {
+  computeUnifiedDiff,
+  fetchRemoteBlobText,
+  isBinaryPath,
+} from "@/lib/git-diff";
 import type { GitTreeItem, StagedUploadFile } from "@/lib/types";
 
 const SKIP_SNIPPET_FILENAMES = new Set([
@@ -70,7 +75,8 @@ export function combineCommitMessage(
 }
 
 function isReadableTextFile(path: string, size: number): boolean {
-  if (size <= 0 || size > 180_000) return false;
+  if (size <= 0 || size > 240_000) return false;
+  if (isBinaryPath(path)) return false;
   const name = (path.split("/").pop() || "").toLowerCase();
   if (SKIP_SNIPPET_FILENAMES.has(name)) return false;
   if (
@@ -102,18 +108,24 @@ export async function extractStagedUploadContext(params: {
   existingItems: GitTreeItem[];
   resolvePath: (relPath: string) => string;
   treatAllAsNew?: boolean;
+  owner?: string;
+  repo?: string;
+  blobTextCache?: Map<string, string | null>;
 }): Promise<{
   addedPaths: string[];
   modifiedPaths: string[];
   snippets: CommitCodeSnippet[];
+  totalAdditions: number;
+  totalDeletions: number;
 }> {
-  const existingSet = new Set(
-    params.treatAllAsNew
-      ? []
-      : params.existingItems
-          .filter((i) => i.type === "blob")
-          .map((i) => i.path)
-  );
+  const existingShaByPath = new Map<string, string>();
+  if (!params.treatAllAsNew) {
+    for (const item of params.existingItems) {
+      if (item.type === "blob" && item.path) {
+        existingShaByPath.set(item.path, item.sha);
+      }
+    }
+  }
 
   const addedPaths: string[] = [];
   const modifiedPaths: string[] = [];
@@ -121,48 +133,120 @@ export async function extractStagedUploadContext(params: {
     path: string;
     status: "added" | "modified";
     file: File | Blob;
+    existingSha?: string;
   }> = [];
 
   for (const sf of params.stagedFiles) {
     if (!sf.included) continue;
     if (!params.treatAllAsNew && sf.diffStatus === "unchanged") continue;
     const finalPath = params.resolvePath(sf.relativePath);
+    const existingSha = sf.existingSha || existingShaByPath.get(finalPath);
     const status: "added" | "modified" =
       sf.diffStatus === "new"
         ? "added"
         : sf.diffStatus === "modified"
           ? "modified"
-          : existingSet.has(finalPath)
+          : existingSha
             ? "modified"
             : "added";
     if (status === "added") addedPaths.push(finalPath);
     else modifiedPaths.push(finalPath);
 
     if (isReadableTextFile(finalPath, sf.size)) {
-      candidates.push({ path: finalPath, status, file: sf.file });
+      candidates.push({
+        path: finalPath,
+        status,
+        file: sf.file,
+        existingSha: status === "modified" ? existingSha : undefined,
+      });
     }
   }
 
-  candidates.sort((a, b) => snippetPriority(a.path) - snippetPriority(b.path));
+  // Prefer modified files with real diffs + high-signal app files
+  candidates.sort((a, b) => {
+    const prioDiff = snippetPriority(a.path) - snippetPriority(b.path);
+    if (prioDiff !== 0) return prioDiff;
+    if (a.status !== b.status) return a.status === "modified" ? -1 : 1;
+    return a.path.localeCompare(b.path);
+  });
+
+  const topCandidates = candidates.slice(0, 8);
+
+  // Fetch existing remote blobs in parallel for modified files so we can compute exact unified git diffs
+  const remoteTexts = await Promise.all(
+    topCandidates.map(async (cand) => {
+      if (
+        cand.status === "modified" &&
+        cand.existingSha &&
+        params.owner &&
+        params.repo
+      ) {
+        return fetchRemoteBlobText({
+          owner: params.owner,
+          repo: params.repo,
+          sha: cand.existingSha,
+          cache: params.blobTextCache,
+        });
+      }
+      return null;
+    })
+  );
 
   const snippets: CommitCodeSnippet[] = [];
   let totalChars = 0;
-  const MAX_TOTAL_CHARS = 9500;
+  let totalAdditions = 0;
+  let totalDeletions = 0;
+  const MAX_TOTAL_CHARS = 12_000;
 
-  for (const cand of candidates.slice(0, 8)) {
+  for (let i = 0; i < topCandidates.length; i++) {
     if (totalChars >= MAX_TOTAL_CHARS) break;
+    const cand = topCandidates[i];
+    const oldText = remoteTexts[i];
+
     try {
-      const raw = await cand.file.text();
-      if (raw.slice(0, 256).includes("\u0000")) continue;
-      const budget = Math.min(1400, MAX_TOTAL_CHARS - totalChars);
-      const excerpt = raw.slice(0, budget).trim();
-      if (!excerpt) continue;
-      snippets.push({
-        path: cand.path,
-        status: cand.status,
-        content: excerpt,
-      });
-      totalChars += excerpt.length;
+      const rawNew = await cand.file.text();
+      if (rawNew.slice(0, 256).includes("\u0000")) continue;
+      const budget = Math.min(2000, MAX_TOTAL_CHARS - totalChars);
+
+      if (cand.status === "modified" && oldText !== null) {
+        const diff = computeUnifiedDiff({
+          path: cand.path,
+          oldText,
+          newText: rawNew,
+          contextLines: 2,
+          maxPatchChars: budget,
+        });
+        totalAdditions += diff.additions;
+        totalDeletions += diff.deletions;
+
+        const patch = diff.unifiedPatch.trim();
+        if (!patch) continue;
+        snippets.push({
+          path: cand.path,
+          status: "modified",
+          content: patch,
+          isDiff: true,
+          additions: diff.additions,
+          deletions: diff.deletions,
+        });
+        totalChars += patch.length;
+      } else {
+        const lineCount = rawNew.replace(/\r\n/g, "\n").split("\n").length;
+        if (cand.status === "added") {
+          totalAdditions += lineCount;
+        }
+        const excerpt = rawNew.slice(0, Math.min(1400, budget)).trim();
+        if (!excerpt) continue;
+        snippets.push({
+          path: cand.path,
+          status: cand.status,
+          content: excerpt,
+          isDiff: false,
+          additions: cand.status === "added" ? lineCount : undefined,
+          deletions: cand.status === "added" ? 0 : undefined,
+        });
+        totalChars += excerpt.length;
+      }
     } catch {
       /* skip unreadable file */
     }
@@ -172,5 +256,7 @@ export async function extractStagedUploadContext(params: {
     addedPaths: addedPaths.slice(0, 200),
     modifiedPaths: modifiedPaths.slice(0, 200),
     snippets,
+    totalAdditions,
+    totalDeletions,
   };
 }

@@ -113,3 +113,47 @@ export interface LauncherAppsResponse {
   directoryUrl: string;
   source: "sse-accounts" | "fallback";
 }
+
+export interface OwnerProfileSummary {
+  login: string;
+  name: string;
+  type: "User" | "Organization";
+  avatarUrl: string | null;
+  bio: string | null;
+  blog: string | null;
+  location: string | null;
+  htmlUrl: string;
+  publicRepos: number;
+  followers: number;
+}
+
+export interface OwnerRepoSummary {
+  id: number;
+  name: string;
+  fullName: string;
+  owner: string;
+  ownerAvatar: string | null;
+  private: boolean;
+  archived: boolean;
+  fork: boolean;
+  defaultBranch: string;
+  description: string | null;
+  language: string | null;
+  stars: number;
+  forks: number;
+  htmlUrl: string;
+  updatedAt: string;
+  pushedAt: string | null;
+  appInstalled: boolean;
+  canPush: boolean;
+}
+
+export interface OwnerReposResponse {
+  owner: OwnerProfileSummary;
+  repos: OwnerRepoSummary[];
+  totalCount: number;
+  privateCount: number;
+  appInstalledCount: number;
+  viewerLoggedIn: boolean;
+  installUrl: string | null;
+}

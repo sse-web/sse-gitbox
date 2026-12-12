@@ -23,12 +23,17 @@ const commitGenSchema = z.object({
       z.object({
         path: z.string().trim().min(1).max(500),
         status: z.enum(["added", "modified"]),
-        content: z.string().max(2500),
+        content: z.string().max(3000),
+        isDiff: z.boolean().optional(),
+        additions: z.number().int().min(0).max(500_000).optional(),
+        deletions: z.number().int().min(0).max(500_000).optional(),
       })
     )
     .max(10)
     .optional()
     .default([]),
+  totalAdditions: z.number().int().min(0).max(1_000_000).optional(),
+  totalDeletions: z.number().int().min(0).max(1_000_000).optional(),
   archiveName: z.string().trim().max(200).optional(),
   targetFolder: z.string().trim().max(300).optional(),
   headBranch: z.string().trim().max(120).optional(),

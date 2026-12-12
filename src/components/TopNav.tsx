@@ -22,7 +22,7 @@ import {
 import { AppLauncher } from "@/components/AppLauncher";
 import { useGitBoxAuth } from "@/components/AuthProvider";
 import { useThemeMode } from "@/components/ThemeProvider";
-import { parseGitHubInput } from "@/lib/github-api";
+import { parseGitHubInput, parseGitHubOwnerInput } from "@/lib/github-api";
 
 export function TopNav() {
   const pathname = usePathname();
@@ -64,21 +64,30 @@ export function TopNav() {
     e.preventDefault();
     setJumpError(null);
     const parsed = parseGitHubInput(jumpInput);
-    if (!parsed) {
-      setJumpError("Enter a valid GitHub URL or owner/repo.");
+    if (parsed) {
+      const qs = new URLSearchParams();
+      if (parsed.branch) qs.set("branch", parsed.branch);
+      if (parsed.subPath) qs.set("path", parsed.subPath);
+      const q = qs.toString() ? `?${qs.toString()}` : "";
+      setJumpOpen(false);
+      setJumpInput("");
+      router.push(
+        `/repo/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(
+          parsed.repo
+        )}${q}`
+      );
       return;
     }
-    const qs = new URLSearchParams();
-    if (parsed.branch) qs.set("branch", parsed.branch);
-    if (parsed.subPath) qs.set("path", parsed.subPath);
-    const q = qs.toString() ? `?${qs.toString()}` : "";
-    setJumpOpen(false);
-    setJumpInput("");
-    router.push(
-      `/repo/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(
-        parsed.repo
-      )}${q}`
-    );
+
+    const ownerOnly = parseGitHubOwnerInput(jumpInput);
+    if (ownerOnly) {
+      setJumpOpen(false);
+      setJumpInput("");
+      router.push(`/repos/${encodeURIComponent(ownerOnly)}`);
+      return;
+    }
+
+    setJumpError("Enter a GitHub org/username (e.g. sse-web), owner/repo, or GitHub URL.");
   }
 
   const currentPath =

@@ -11,6 +11,9 @@ export interface CommitCodeSnippet {
   path: string;
   status: "added" | "modified";
   content: string;
+  isDiff?: boolean;
+  additions?: number;
+  deletions?: number;
 }
 
 export interface GenerateCommitInput {
@@ -23,6 +26,8 @@ export interface GenerateCommitInput {
   modifiedPaths: string[];
   deletedPaths: string[];
   snippets: CommitCodeSnippet[];
+  totalAdditions?: number;
+  totalDeletions?: number;
   archiveName?: string;
   targetFolder?: string;
   headBranch?: string;
@@ -40,20 +45,21 @@ export interface GenerateCommitResult {
 }
 
 const SYSTEM_PROMPT = `You are an expert software engineer generating Git commit messages like GitHub and VS Code Source Control.
-Analyze the changed file paths, operation type, and code snippets carefully.
+Analyze the changed file paths, operation type, and unified git diffs (- removed lines, + added lines) carefully.
 
 Rules:
 1. Return ONLY a JSON object with keys "title" (string) and "description" (string).
 2. "title":
    - Maximum 72 characters, single line, imperative mood, no trailing period.
-   - If style is "conventional", start with a valid Conventional Commit prefix: feat, fix, chore, refactor, docs, style, perf, test, build, or ci (with an optional short scope like feat(ui): ...).
+   - Base the headline directly on the ACTUAL added/removed diff hunks and new files — not generic boilerplate.
+   - If style is "conventional", start with a valid Conventional Commit prefix: feat, fix, chore, refactor, docs, style, perf, test, build, or ci (with an optional short scope like feat(diff): ...).
    - If style is "plain", write a concise, natural GitHub-style headline without a prefix.
-   - If package.json or CHANGELOG.md clearly shows a version bump, you may include it concisely if helpful.
+   - If package.json or CHANGELOG.md diff shows a version bump, you may mention it concisely.
 3. "description":
-   - Write 2 to 5 short, concrete bullet points starting with "- " summarizing the actual changes by area or file.
-   - Mention concrete filenames, components, routes, or config updates seen in the input.
-   - Never invent files, features, or bug fixes not supported by the provided file list or snippets.
-   - Keep total description under 600 characters.`;
+   - Write 2 to 5 short, concrete bullet points starting with "- " summarizing the exact changes seen in the diffs and new files.
+   - Mention specific filenames, API routes, functions, components, or bug fixes directly observed in the diff lines.
+   - Never invent files, features, or bug fixes not supported by the provided diffs or file list.
+   - Keep total description under 650 characters.`;
 
 function buildUserPrompt(input: GenerateCommitInput): string {
   const sections: string[] = [
@@ -102,14 +108,27 @@ function buildUserPrompt(input: GenerateCommitInput): string {
     );
   }
 
+  if (
+    typeof input.totalAdditions === "number" ||
+    typeof input.totalDeletions === "number"
+  ) {
+    sections.push(
+      `Diff stats: +${input.totalAdditions ?? 0} additions, -${input.totalDeletions ?? 0} deletions`
+    );
+  }
+
   if (input.snippets.length > 0) {
     sections.push(
-      `Key file snippets:\n${input.snippets
+      `Unified Git diffs & new file excerpts:\n${input.snippets
         .slice(0, 8)
-        .map(
-          (s) =>
-            `--- ${s.path} (${s.status}) ---\n${s.content.slice(0, 1500)}`
-        )
+        .map((s) => {
+          const statTag =
+            typeof s.additions === "number" || typeof s.deletions === "number"
+              ? ` (+${s.additions ?? 0} / -${s.deletions ?? 0})`
+              : "";
+          const kindTag = s.isDiff ? "unified git diff" : s.status;
+          return `=== ${s.path} [${kindTag}]${statTag} ===\n${s.content.slice(0, 2200)}`;
+        })
         .join("\n\n")}`
     );
   }
@@ -389,8 +408,12 @@ function buildSmartFallback(input: GenerateCommitInput): GenerateCommitResult {
       );
     }
     if (input.modifiedPaths.length > 0) {
+      const diffLineStats =
+        (input.totalAdditions ?? 0) > 0 || (input.totalDeletions ?? 0) > 0
+          ? ` (+${input.totalAdditions ?? 0} / -${input.totalDeletions ?? 0} lines)`
+          : "";
       bullets.push(
-        `- Update ${input.modifiedPaths.length} file${input.modifiedPaths.length === 1 ? "" : "s"}: ${input.modifiedPaths
+        `- Update ${input.modifiedPaths.length} file${input.modifiedPaths.length === 1 ? "" : "s"}${diffLineStats}: ${input.modifiedPaths
           .slice(0, 3)
           .map((p) => `\`${p}\``)
           .join(", ")}${input.modifiedPaths.length > 3 ? ", ..." : ""}`

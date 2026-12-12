@@ -24,7 +24,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useGitBoxAuth } from "@/components/AuthProvider";
-import { parseGitHubInput } from "@/lib/github-api";
+import { parseGitHubInput, parseGitHubOwnerInput } from "@/lib/github-api";
 import type {
   GitHubInstallationSummary,
   GitHubRepoSummary,
@@ -101,20 +101,27 @@ function HomeLauncherInner() {
     e.preventDefault();
     setError(null);
     const parsed = parseGitHubInput(urlInput);
-    if (!parsed) {
-      setError(
-        "Enter a valid GitHub repository URL or owner/repo (for example: sse-web/sse-support-web)."
+    if (parsed) {
+      const qs = new URLSearchParams();
+      if (parsed.branch) qs.set("branch", parsed.branch);
+      if (parsed.subPath) qs.set("path", parsed.subPath);
+      const query = qs.toString() ? `?${qs.toString()}` : "";
+      router.push(
+        `/repo/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(
+          parsed.repo
+        )}${query}`
       );
       return;
     }
-    const qs = new URLSearchParams();
-    if (parsed.branch) qs.set("branch", parsed.branch);
-    if (parsed.subPath) qs.set("path", parsed.subPath);
-    const query = qs.toString() ? `?${qs.toString()}` : "";
-    router.push(
-      `/repo/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(
-        parsed.repo
-      )}${query}`
+
+    const ownerOnly = parseGitHubOwnerInput(urlInput);
+    if (ownerOnly) {
+      router.push(`/repos/${encodeURIComponent(ownerOnly)}`);
+      return;
+    }
+
+    setError(
+      "Enter a GitHub repository (owner/repo), organization or username (e.g. sse-web), or GitHub URL."
     );
   }
 
@@ -168,9 +175,10 @@ function HomeLauncherInner() {
           </h1>
 
           <p className="gb-text-muted mx-auto max-w-2xl text-xs leading-relaxed sm:text-sm">
-            Paste any public GitHub URL or <code>owner/repo</code> to browse
-            folders, preview code, and download selected files as a{" "}
-            <strong>.ZIP</strong> immediately—no account required.
+            Paste any GitHub <code>owner/repo</code> or an{" "}
+            <strong>organization / username</strong> (e.g. <code>sse-web</code>)
+            to list all org repositories, inspect Git diffs, and download
+            selected files as a <strong>.ZIP</strong> immediately.
             {auth?.loggedIn
               ? " Connect the SSE GitBox GitHub App to manage your private repos and push step-by-step updates."
               : ""}
@@ -185,7 +193,7 @@ function HomeLauncherInner() {
               <input
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="github.com/owner/repo  or  sse-web/sse-support-web"
+                placeholder="sse-web  or  sse-web/sse-gitbox  or  github.com/org"
                 className="gb-input w-full rounded-2xl py-3 pl-11 pr-4 font-mono text-xs sm:text-sm"
               />
             </div>
@@ -380,6 +388,17 @@ function HomeLauncherInner() {
                             <Building2 className="h-3 w-3" />
                             {inst.accountLogin}
                           </button>
+                          <Link
+                            href={`/repos/${encodeURIComponent(inst.accountLogin)}`}
+                            title={`Open /repos/${inst.accountLogin} directory`}
+                            className={`border-l px-2 py-1.5 ${
+                              active
+                                ? "border-white/20 hover:bg-blue-500"
+                                : "gb-divider hover:text-blue-400"
+                            }`}
+                          >
+                            <ArrowRight className="h-3 w-3" />
+                          </Link>
                           <a
                             href={inst.manageUrl}
                             target="_blank"

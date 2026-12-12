@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.7.0] - 2026-12-12
+
+### Added
+- **Organization & User Repository Browser (`/repos/[username]`, `GET /api/github/owner/[username]`):**
+  - Added dedicated `/repos/{username}` pages to browse all repositories for any GitHub organization (e.g. `sse-web`, `sse-bots`, `sse-science`) or personal username (`sseworld`), automatically merging public repos with private repos granted to the SSE GitBox GitHub App when signed in.
+  - Added organization/user profile header, quick org switcher, connected org chips, live search, language/visibility filters, sorting (`Recently Updated`, `Most Stars`, `Name A–Z`), clickable `{owner}` breadcrumbs inside `/repo/[owner]/[repo]`, and direct org/username routing from the homepage search bar and `Ctrl+K` Quick Jump.
+- **Interactive Git Diff Viewer (`src/lib/git-diff.ts`, `src/components/FileDiffModal.tsx`):**
+  - Added a GitHub-style unified Git diff viewer accessible from every `New` / `Modified` staged file (**Diff** button) and via **Review Git Diff** in `UploadWizard`.
+  - Computes line-by-line additions (`+`), deletions (`-`), and unified `@@ ... @@` hunks in the browser with old/new line number gutters, **Changes Only** vs **Full File** toggle, `←`/`→` navigation across changed files, and inline include/ignore toggles.
+- **Diff-Driven AI Commit Generation (`src/lib/commit-context.ts`, `src/lib/ai-commit.ts`, `POST /api/ai/commit-message`):**
+  - Upgraded **Generate with AI** to fetch existing blobs for modified files, compute real unified git diffs and `+additions / -deletions` stats, and send the actual changed hunks to Gemini / OpenAI / Groq / OpenRouter (and the smart fallback) so commit titles and descriptions accurately summarize real code changes.
+
+### Fixed
+- Restored `src/app/api/health/route.ts` and updated version metadata across `package.json`, `package-lock.json`, `/api/endpoints`, `/api/health`, `/api/launcher-apps`, `README.md`, `.env.example`, and `User-Agent` to `3.7.0`.
+
+---
+
 ## [3.6.0] - 2026-12-12
 
 ### Added
