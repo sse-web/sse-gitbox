@@ -232,7 +232,7 @@ export async function GET(req: Request) {
       cache: "no-store",
       headers: {
         Accept: "application/json",
-        "User-Agent": "SSE-GitBox/3.9",
+        "User-Agent": "SSE-GitBox/3.10",
       },
       signal: AbortSignal.timeout(8_000),
     });

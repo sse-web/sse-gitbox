@@ -6,6 +6,25 @@ export interface SseUserSummary {
   image: string | null;
   discordId: string | null;
   sseRole: string;
+  sseRoles?: string[];
+  ssePermissions?: string[];
+  isAdmin?: boolean;
+}
+
+export interface CommitCoAuthor {
+  name: string;
+  email: string;
+}
+
+export type LimitedAiFeature = "release" | "changelog";
+
+export interface AiQuotaStatus {
+  feature: LimitedAiFeature;
+  unlimited: boolean;
+  limit: number;
+  used: number;
+  remaining: number;
+  resetAt: string;
 }
 
 export interface GitHubUserSummary {
@@ -83,6 +102,7 @@ export interface StagedUploadFile {
 
 export interface AuthStateResponse {
   loggedIn: boolean;
+  isAdmin: boolean;
   autoSsoEligible: boolean;
   sseUser: SseUserSummary | null;
   githubUser: GitHubUserSummary | null;
@@ -200,4 +220,60 @@ export interface RepoCommitDetail {
     deletions: number;
   };
   files: RepoCommitFileDiff[];
+}
+
+export interface GitHubReleaseSummary {
+  id: number;
+  tagName: string;
+  name: string;
+  body: string;
+  draft: boolean;
+  prerelease: boolean;
+  createdAt: string;
+  publishedAt: string | null;
+  htmlUrl: string;
+  authorLogin: string | null;
+  authorAvatar: string | null;
+}
+
+export interface ReleaseChangeCommit {
+  sha: string;
+  shortSha: string;
+  title: string;
+  body: string;
+  authorName: string;
+  date: string;
+}
+
+export interface ReleaseContextResponse {
+  owner: string;
+  repo: string;
+  branch: string;
+  releases: GitHubReleaseSummary[];
+  tags: string[];
+  latestTag: string | null;
+  packageVersion: string | null;
+  hasPackageJson: boolean;
+  hasChangelog: boolean;
+  existingChangelog: string;
+  compareUrl: string | null;
+  commitsSinceLast: ReleaseChangeCommit[];
+  changedFiles: Array<{
+    filename: string;
+    status: string;
+    additions: number;
+    deletions: number;
+  }>;
+  totalAdditions: number;
+  totalDeletions: number;
+  suggestedTags: {
+    patch: string;
+    minor: string;
+    major: string;
+  };
+  quotas: {
+    release: AiQuotaStatus;
+    changelog: AiQuotaStatus;
+  };
+  isAdmin: boolean;
 }

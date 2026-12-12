@@ -11,10 +11,12 @@ import {
   FolderGit2,
   FolderUp,
   GitCommitHorizontal,
+  GitPullRequest,
   Github,
   Globe,
   Lock,
   RefreshCw,
+  Rocket,
   Settings2,
   ShieldCheck,
   Trash2,
@@ -23,6 +25,8 @@ import { useGitBoxAuth } from "@/components/AuthProvider";
 import { BranchDropdown } from "@/components/BranchDropdown";
 import { CommitHistoryPanel } from "@/components/CommitHistoryPanel";
 import { DeleteWizard } from "@/components/DeleteWizard";
+import { PullRequestPanel } from "@/components/PullRequestPanel";
+import { ReleasePanel } from "@/components/ReleasePanel";
 import { RepoFileManager } from "@/components/RepoFileManager";
 import { UploadWizard } from "@/components/UploadWizard";
 import type { RepoTreeResponse } from "@/lib/types";
@@ -44,10 +48,11 @@ function RepoWorkspaceInner() {
   const [error, setError] = useState<string | null>(sp.get("error"));
 
   const [activeTab, setActiveTab] = useState<
-    "files" | "commits" | "upload" | "delete"
+    "files" | "commits" | "releases" | "prs" | "upload" | "delete"
   >("files");
   const [pendingDeletePaths, setPendingDeletePaths] = useState<string[]>([]);
   const [commitHistoryPath, setCommitHistoryPath] = useState<string>("");
+  const [prInitialHead, setPrInitialHead] = useState<string>("");
   const loadedTreeKeyRef = useRef<string>("");
 
   const loadTree = useCallback(
@@ -129,7 +134,8 @@ function RepoWorkspaceInner() {
       auth &&
       !auth.loggedIn &&
       activeTab !== "files" &&
-      activeTab !== "commits"
+      activeTab !== "commits" &&
+      activeTab !== "releases"
     ) {
       setActiveTab("files");
     }
@@ -289,8 +295,34 @@ function RepoWorkspaceInner() {
                 Commits
               </button>
 
+              <button
+                type="button"
+                onClick={() => setActiveTab("releases")}
+                className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                  activeTab === "releases"
+                    ? "bg-blue-500/15 text-blue-400 ring-1 ring-inset ring-blue-500/35"
+                    : "gb-text-muted hover:text-[var(--gb-text-primary)]"
+                }`}
+              >
+                <Rocket className="h-3.5 w-3.5" />
+                Releases
+              </button>
+
               {isLoggedIn && (
                 <>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("prs")}
+                    className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                      activeTab === "prs"
+                        ? "bg-blue-500/15 text-blue-400 ring-1 ring-inset ring-blue-500/35"
+                        : "gb-text-muted hover:text-[var(--gb-text-primary)]"
+                    }`}
+                  >
+                    <GitPullRequest className="h-3.5 w-3.5" />
+                    Pull Requests
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => setActiveTab("upload")}
@@ -393,6 +425,26 @@ function RepoWorkspaceInner() {
               />
             )}
 
+            {activeTab === "releases" && (
+              <ReleasePanel
+                key={`rel-${repoData.owner}/${repoData.repo}@${repoData.branch}`}
+                owner={repoData.owner}
+                repo={repoData.repo}
+                branch={repoData.branch}
+                canWrite={canWrite}
+                onPublished={() => void loadTree(repoData.branch, currentDir)}
+              />
+            )}
+
+            {isLoggedIn && activeTab === "prs" && (
+              <PullRequestPanel
+                key={`pr-${repoData.owner}/${repoData.repo}@${prInitialHead}`}
+                repoData={repoData}
+                canWrite={canWrite}
+                initialHeadBranch={prInitialHead || undefined}
+              />
+            )}
+
             {isLoggedIn && (activeTab === "upload" || activeTab === "delete") && (
               !auth?.githubUser ? (
                 <div className="gb-card mx-auto mt-4 max-w-lg space-y-4 rounded-2xl p-8 text-center">
@@ -478,6 +530,10 @@ function RepoWorkspaceInner() {
                     const b = nextBranch || repoData.branch;
                     syncUrl(b, "");
                     void loadTree(b, "");
+                  }}
+                  onOpenPullRequestTab={(headBranch) => {
+                    setPrInitialHead(headBranch);
+                    setActiveTab("prs");
                   }}
                 />
               ) : (

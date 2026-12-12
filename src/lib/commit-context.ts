@@ -4,7 +4,11 @@ import {
   fetchRemoteBlobText,
   isBinaryPath,
 } from "@/lib/git-diff";
-import type { GitTreeItem, StagedUploadFile } from "@/lib/types";
+import type {
+  CommitCoAuthor,
+  GitTreeItem,
+  StagedUploadFile,
+} from "@/lib/types";
 
 const SKIP_SNIPPET_FILENAMES = new Set([
   "package-lock.json",
@@ -64,14 +68,44 @@ const TEXT_EXTENSIONS = new Set([
   "dockerfile",
 ]);
 
+export function formatCoAuthorTrailers(
+  coAuthors?: CommitCoAuthor[] | null
+): string {
+  if (!Array.isArray(coAuthors) || coAuthors.length === 0) return "";
+  const seen = new Set<string>();
+  const lines: string[] = [];
+
+  for (const ca of coAuthors) {
+    const name = String(ca?.name || "")
+      .replace(/[\r\n<>]+/g, " ")
+      .trim();
+    const email = String(ca?.email || "")
+      .replace(/[\r\n<>\s]+/g, "")
+      .trim();
+    if (!name || !email || !email.includes("@")) continue;
+    const key = `${name.toLowerCase()}|${email.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    lines.push(`Co-authored-by: ${name} <${email}>`);
+  }
+
+  return lines.join("\n");
+}
+
 export function combineCommitMessage(
   title: string,
   description: string,
-  fallbackTitle: string
+  fallbackTitle: string,
+  coAuthors?: CommitCoAuthor[] | null
 ): string {
   const cleanTitle = title.trim() || fallbackTitle;
   const cleanDesc = description.trim();
-  return cleanDesc ? `${cleanTitle}\n\n${cleanDesc}` : cleanTitle;
+  const trailers = formatCoAuthorTrailers(coAuthors);
+
+  const parts: string[] = [cleanTitle];
+  if (cleanDesc) parts.push(cleanDesc);
+  if (trailers) parts.push(trailers);
+  return parts.join("\n\n");
 }
 
 function isReadableTextFile(path: string, size: number): boolean {

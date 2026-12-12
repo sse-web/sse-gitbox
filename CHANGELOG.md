@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.10.0] - 2026-12-12
+
+### Added
+- **AI Releaser & Changelog Generator (`Releases` tab, `ReleasePanel.tsx`, `src/lib/ai-release-pr.ts`, `/api/github/releases`, `/api/ai/release-notes`):**
+  - Automatically checks all previous GitHub releases, tags, `package.json`, existing `CHANGELOG.md`, and commits/file diffs since the last release before generating a draft.
+  - Generates suggested SemVer tags (`Patch` / `Minor` / `Major`), Release Title, GitHub Release Notes, and Keep-a-Changelog `CHANGELOG.md` entries with an interactive Shiki Markdown editor for full review before publishing.
+  - Publishes to GitHub only after explicit approval, with optional atomic `CHANGELOG.md` commit, `package.json` version bump, Draft/Pre-release flags, and optional Co-Authors.
+- **Daily AI Quotas with Admin Bypass (`src/lib/ai-rate-limit.ts`, `src/lib/mongodb.ts`):**
+  - Added MongoDB-backed daily rate limits (`AI_RELEASE_DAILY_LIMIT=3`, `AI_CHANGELOG_DAILY_LIMIT=5`) strictly on the Release and Changelog generators, with live remaining-quota badges.
+  - Kept the Commit Message Generator and Pull Request Generator completely unlimited, and bypassed all limits for Admins (`sseRole` admin/head/owner or `ADMIN_EMAILS` / `ADMIN_USERNAMES`).
+- **AI Pull Request Title & Description Generator (`Pull Requests` tab, `PullRequestPanel.tsx`, `/api/ai/pr-message`, `/api/github/pull-request`):**
+  - Added unlimited AI PR title & Markdown description generation comparing any two branches (accessible from the new **Pull Requests** tab and **UploadWizard Step 4 → Draft PR with AI**), plus 1-click direct Pull Request creation on GitHub and open PR listing.
+- **Optional Co-Authors on All Commits (`CommitMessageFields.tsx`, `src/lib/commit-context.ts`):**
+  - Added an optional collapsible Co-Authors picker across Upload, Clean Replace, Merge, Delete, Inline Code Edit, New File, and Release Changelog commits, appending standard GitHub `Co-authored-by: Name <email>` trailers (supporting `@username` GitHub noreply shorthand and recent co-author memory).
+
+### Changed
+- Updated `package.json`, `package-lock.json`, `/api/endpoints`, `/api/health`, `/api/launcher-apps`, `README.md`, `.env.example`, `generated-api-routes.json`, and `User-Agent` to `3.10.0`.
+
+---
+
 ## [3.9.0] - 2026-12-12
 
 ### Added

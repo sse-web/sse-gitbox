@@ -13,6 +13,7 @@ import { CommitMessageFields } from "@/components/CommitMessageFields";
 import { ShikiCodeEditor } from "@/components/ShikiCodeEditor";
 import type { CommitStyle } from "@/lib/ai-commit";
 import { combineCommitMessage } from "@/lib/commit-context";
+import type { CommitCoAuthor } from "@/lib/types";
 
 function utf8ToBase64(text: string): string {
   const bytes = new TextEncoder().encode(text);
@@ -49,6 +50,7 @@ export function NewFileModal({
   const [content, setContent] = useState("");
   const [commitTitle, setCommitTitle] = useState("");
   const [commitDesc, setCommitDesc] = useState("");
+  const [coAuthors, setCoAuthors] = useState<CommitCoAuthor[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -116,7 +118,8 @@ export function NewFileModal({
       const fullMessage = combineCommitMessage(
         commitTitle,
         commitDesc,
-        `feat: create ${cleanPath.split("/").pop() || cleanPath}`
+        `feat: create ${cleanPath.split("/").pop() || cleanPath}`,
+        coAuthors
       );
 
       if (emptyRepo) {
@@ -257,8 +260,10 @@ export function NewFileModal({
             titlePlaceholder={`feat: create ${cleanPath.split("/").pop() || "file"}`}
             disabled={saving}
             canGenerate={Boolean(cleanPath)}
+            coAuthors={coAuthors}
             onTitleChange={setCommitTitle}
             onDescriptionChange={setCommitDesc}
+            onCoAuthorsChange={setCoAuthors}
             onGenerate={handleGenerateAi}
           />
         </div>

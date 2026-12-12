@@ -13,6 +13,7 @@ import {
   getCookieOptions,
   getSseClientId,
   getSseClientSecret,
+  resolveIsAdminUser,
   restoreGitHubSessionFromDb,
   sanitizeNextPath,
   type StoredSseSession,
@@ -266,18 +267,36 @@ export async function GET(req: Request) {
         ? claims.image
         : null;
 
+  const sseRole =
+    typeof claims.sse_role === "string" ? claims.sse_role : "member";
+  const sseRoles = Array.isArray(claims.sse_roles)
+    ? claims.sse_roles.map(String)
+    : [sseRole];
+  const ssePermissions = Array.isArray(claims.sse_permissions)
+    ? claims.sse_permissions.map(String)
+    : [];
+  const usernameVal =
+    typeof claims.username === "string" ? claims.username : null;
+
+  const userSummary = {
+    sub,
+    name: String(
+      claims.name || claims.preferred_username || claims.username || email
+    ),
+    username: usernameVal,
+    email,
+    image: picture,
+    discordId:
+      typeof claims.discord_id === "string" ? claims.discord_id : null,
+    sseRole,
+    sseRoles,
+    ssePermissions,
+  };
+
   const session: StoredSseSession = {
     user: {
-      sub,
-      name: String(
-        claims.name || claims.preferred_username || claims.username || email
-      ),
-      username: typeof claims.username === "string" ? claims.username : null,
-      email,
-      image: picture,
-      discordId:
-        typeof claims.discord_id === "string" ? claims.discord_id : null,
-      sseRole: typeof claims.sse_role === "string" ? claims.sse_role : "member",
+      ...userSummary,
+      isAdmin: resolveIsAdminUser(userSummary),
     },
     accessToken: tokenData.access_token,
     refreshToken: tokenData.refresh_token || null,

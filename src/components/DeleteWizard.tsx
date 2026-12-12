@@ -19,7 +19,7 @@ import { CommitMessageFields } from "@/components/CommitMessageFields";
 import { SseFileIcon } from "@/components/SseFileIcons";
 import type { CommitStyle } from "@/lib/ai-commit";
 import { combineCommitMessage } from "@/lib/commit-context";
-import type { RepoTreeResponse } from "@/lib/types";
+import type { CommitCoAuthor, RepoTreeResponse } from "@/lib/types";
 
 export function DeleteWizard({
   repoData,
@@ -60,6 +60,7 @@ export function DeleteWizard({
       : "chore: delete selected files via SSE GitBox"
   );
   const [commitDescription, setCommitDescription] = useState("");
+  const [coAuthors, setCoAuthors] = useState<CommitCoAuthor[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{
@@ -190,7 +191,8 @@ export function DeleteWizard({
             message: combineCommitMessage(
               commitMessage,
               commitDescription,
-              `chore: clear files on ${targetBranch}`
+              `chore: clear files on ${targetBranch}`,
+              coAuthors
             ),
           }),
         });
@@ -219,7 +221,8 @@ export function DeleteWizard({
             message: combineCommitMessage(
               commitMessage,
               commitDescription,
-              `Delete ${paths.length} file(s) via SSE GitBox`
+              `Delete ${paths.length} file(s) via SSE GitBox`,
+              coAuthors
             ),
             blobs: [],
             deletePaths: paths,
@@ -616,8 +619,10 @@ export function DeleteWizard({
                 title={commitMessage}
                 description={commitDescription}
                 disabled={busy}
+                coAuthors={coAuthors}
                 onTitleChange={setCommitMessage}
                 onDescriptionChange={setCommitDescription}
+                onCoAuthorsChange={setCoAuthors}
                 onGenerate={requestAiDeleteCommit}
               />
 

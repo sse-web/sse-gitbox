@@ -10,6 +10,20 @@
       "protected": true
     },
     {
+      "method": "POST",
+      "path": "/api/ai/pr-message",
+      "service": "SSE GitBox",
+      "description": "Generate a Pull Request title and Markdown description from branch commits & Git diffs (unlimited for all users).",
+      "protected": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai/release-notes",
+      "service": "SSE GitBox",
+      "description": "AI Release & Changelog generator (inspects previous releases & commits since last tag; daily limit for users, unlimited for admins).",
+      "protected": true
+    },
+    {
       "method": "GET",
       "path": "/api/auth/callback/sse",
       "service": "SSE GitBox",
@@ -55,7 +69,7 @@
       "method": "GET",
       "path": "/api/endpoints",
       "service": "SSE GitBox",
-      "description": "Auto-discovered list of all SSE GitBox v3.9 API URLs and HTTP methods.",
+      "description": "Auto-discovered list of all SSE GitBox v3.10 API URLs and HTTP methods.",
       "protected": false
     },
     {
@@ -120,6 +134,34 @@
       "service": "SSE GitBox",
       "description": "Fetch all repositories for a GitHub organization or user (public + authorized private repos).",
       "protected": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/github/pull-request",
+      "service": "SSE GitBox",
+      "description": "List open Pull Requests on GitHub.",
+      "protected": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/github/pull-request",
+      "service": "SSE GitBox",
+      "description": "Create a Pull Request between two branches on GitHub.",
+      "protected": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/github/releases",
+      "service": "SSE GitBox",
+      "description": "Inspect previous GitHub releases, tags, and changes since last release.",
+      "protected": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/github/releases",
+      "service": "SSE GitBox",
+      "description": "Publish approved GitHub releases and commit CHANGELOG.md / package.json updates.",
+      "protected": true
     },
     {
       "method": "GET",

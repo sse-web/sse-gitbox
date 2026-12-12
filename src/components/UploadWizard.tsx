@@ -38,6 +38,7 @@ import {
   computeGitBlobHashes,
 } from "@/lib/git-blob-hash";
 import type {
+  CommitCoAuthor,
   GitTreeItem,
   RepoTreeResponse,
   StagedUploadFile,
@@ -89,10 +90,12 @@ export function UploadWizard({
   repoData,
   initialTargetDir,
   onCommitSuccess,
+  onOpenPullRequestTab,
 }: {
   repoData: RepoTreeResponse;
   initialTargetDir: string;
   onCommitSuccess: (switchToBranch?: string) => void;
+  onOpenPullRequestTab?: (headBranch: string) => void;
 }) {
   const folderInputRef = useRef<HTMLInputElement>(null);
   const zipInputRef = useRef<HTMLInputElement>(null);
@@ -189,6 +192,7 @@ export function UploadWizard({
   const [directReplaceFolder, setDirectReplaceFolder] = useState(false);
   const [directMsg, setDirectMsg] = useState("Upload folder via SSE GitBox");
   const [directDesc, setDirectDesc] = useState("");
+  const [coAuthors, setCoAuthors] = useState<CommitCoAuthor[]>([]);
   const [directResult, setDirectResult] = useState<{
     branch: string;
     commitSha: string;
@@ -870,7 +874,8 @@ export function UploadWizard({
           message: combineCommitMessage(
             deleteMsg,
             deleteDesc,
-            `chore: clear files on ${activeWorkBranch} before upload`
+            `chore: clear files on ${activeWorkBranch} before upload`,
+            coAuthors
           ),
         }),
       });
@@ -902,7 +907,8 @@ export function UploadWizard({
         message: combineCommitMessage(
           uploadMsg,
           uploadDesc,
-          "feat: upload fresh files via SSE GitBox"
+          "feat: upload fresh files via SSE GitBox",
+          coAuthors
         ),
         reuseUnchangedAfterWipe: Boolean(wipeInfo && !wipeInfo.skipped),
       });
@@ -941,7 +947,8 @@ export function UploadWizard({
           commitMessage: combineCommitMessage(
             mergeMsg,
             mergeDesc,
-            `Merge ${head} into ${base} via SSE GitBox`
+            `Merge ${head} into ${base} via SSE GitBox`,
+            coAuthors
           ),
           deleteHeadBranch: deleteBranchAfterMerge,
         }),
@@ -976,7 +983,8 @@ export function UploadWizard({
         message: combineCommitMessage(
           directMsg,
           directDesc,
-          "Upload folder via SSE GitBox"
+          "Upload folder via SSE GitBox",
+          coAuthors
         ),
         replaceFolder:
           directReplaceFolder && cleanRelPath(targetDir)
@@ -1605,8 +1613,10 @@ export function UploadWizard({
             title={deleteMsg}
             description={deleteDesc}
             disabled={busy}
+            coAuthors={coAuthors}
             onTitleChange={setDeleteMsg}
             onDescriptionChange={setDeleteDesc}
+            onCoAuthorsChange={setCoAuthors}
             onGenerate={(style) => requestAiCommit("wipe", style)}
           />
 
@@ -1706,8 +1716,10 @@ export function UploadWizard({
             description={uploadDesc}
             disabled={busy}
             canGenerate={includedFiles.length > 0}
+            coAuthors={coAuthors}
             onTitleChange={setUploadMsg}
             onDescriptionChange={setUploadDesc}
+            onCoAuthorsChange={setCoAuthors}
             onGenerate={(style) => requestAiCommit("clean_replace", style)}
           />
 
@@ -1824,8 +1836,10 @@ export function UploadWizard({
                 title={mergeMsg}
                 description={mergeDesc}
                 disabled={busy}
+                coAuthors={coAuthors}
                 onTitleChange={setMergeMsg}
                 onDescriptionChange={setMergeDesc}
+                onCoAuthorsChange={setCoAuthors}
                 onGenerate={(style) => requestAiCommit("merge", style)}
               />
 
@@ -1842,6 +1856,20 @@ export function UploadWizard({
               </label>
 
               <div className="flex flex-wrap items-center gap-2">
+                {onOpenPullRequestTab && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenPullRequestTab(
+                        branchInfo?.branch || workBranch.trim() || "sse-gitbox"
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-violet-500/45 bg-violet-500/15 px-4 py-2.5 text-xs font-extrabold text-violet-300 hover:bg-violet-600 hover:text-white"
+                  >
+                    <GitPullRequest className="h-3.5 w-3.5" />
+                    Draft PR with AI
+                  </button>
+                )}
                 <a
                   href={prUrl}
                   target="_blank"
@@ -2017,8 +2045,10 @@ export function UploadWizard({
             description={directDesc}
             disabled={busy}
             canGenerate={includedFiles.length > 0}
+            coAuthors={coAuthors}
             onTitleChange={setDirectMsg}
             onDescriptionChange={setDirectDesc}
+            onCoAuthorsChange={setCoAuthors}
             onGenerate={(style) => requestAiCommit("upload", style)}
           />
 

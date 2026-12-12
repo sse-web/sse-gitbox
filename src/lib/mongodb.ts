@@ -10,6 +10,8 @@ declare global {
   var _sseGitBoxMongoPromise: Promise<MongoClient> | undefined;
   // eslint-disable-next-line no-var
   var _sseGitBoxIndexesReady: Promise<void> | undefined;
+  // eslint-disable-next-line no-var
+  var _sseGitBoxAiUsageIndexesReady: Promise<void> | undefined;
 }
 
 function getNormalizedMongoUri(): string | null {
@@ -78,6 +80,22 @@ export async function getGitHubInstallationsCollection(): Promise<
     globalThis._sseGitBoxIndexesReady = Promise.all([
       col.createIndex({ sseUserId: 1 }, { unique: true }),
       col.createIndex({ "githubUser.id": 1 }),
+    ])
+      .then(() => undefined)
+      .catch(() => undefined);
+  }
+
+  return col;
+}
+
+export async function getAiUsageCollection(): Promise<Collection<Document>> {
+  const db = await getDb();
+  const col = db.collection<Document>("ai_usage_limits");
+
+  if (!globalThis._sseGitBoxAiUsageIndexesReady) {
+    globalThis._sseGitBoxAiUsageIndexesReady = Promise.all([
+      col.createIndex({ userId: 1, feature: 1, dayKey: 1 }, { unique: true }),
+      col.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     ])
       .then(() => undefined)
       .catch(() => undefined);

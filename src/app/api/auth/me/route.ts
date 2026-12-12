@@ -26,6 +26,7 @@ export async function GET() {
 
   const payload: AuthStateResponse = {
     loggedIn,
+    isAdmin: Boolean(sseSession?.user?.isAdmin),
     autoSsoEligible: !loggedIn && isAutoSsoEnabled() && !checked,
     sseUser: sseSession?.user ?? null,
     githubUser: loggedIn ? githubSession?.user ?? null : null,

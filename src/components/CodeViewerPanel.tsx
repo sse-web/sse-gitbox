@@ -27,6 +27,7 @@ import { SseFileIcon } from "@/components/SseFileIcons";
 import { useThemeMode } from "@/components/ThemeProvider";
 import type { CommitStyle } from "@/lib/ai-commit";
 import { combineCommitMessage } from "@/lib/commit-context";
+import type { CommitCoAuthor } from "@/lib/types";
 import { computeUnifiedDiff } from "@/lib/git-diff";
 import {
   detectLanguageFromPath,
@@ -102,6 +103,7 @@ export function CodeViewerPanel({
   const [draftLinesHtml, setDraftLinesHtml] = useState<string[]>([]);
   const [commitTitle, setCommitTitle] = useState("");
   const [commitDesc, setCommitDesc] = useState("");
+  const [coAuthors, setCoAuthors] = useState<CommitCoAuthor[]>([]);
   const [committing, setCommitting] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<{
@@ -321,7 +323,8 @@ export function CodeViewerPanel({
       const fullMessage = combineCommitMessage(
         commitTitle,
         commitDesc,
-        `chore: update ${fileNameOnly}`
+        `chore: update ${fileNameOnly}`,
+        coAuthors
       );
 
       const commitRes = await fetch("/api/github/commit", {
@@ -819,8 +822,10 @@ export function CodeViewerPanel({
               titlePlaceholder={`chore: update ${file.path.split("/").pop() || file.path}`}
               disabled={committing}
               canGenerate={hasChanges}
+              coAuthors={coAuthors}
               onTitleChange={setCommitTitle}
               onDescriptionChange={setCommitDesc}
+              onCoAuthorsChange={setCoAuthors}
               onGenerate={handleGenerateAi}
             />
 

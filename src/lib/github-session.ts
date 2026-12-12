@@ -169,6 +169,54 @@ export function getCookieOptions(maxAgeSeconds: number) {
   };
 }
 
+export function resolveIsAdminUser(
+  user?: Partial<SseUserSummary> | null
+): boolean {
+  if (!user) return false;
+  const role = String(user.sseRole || "").trim().toLowerCase();
+  const roles = Array.isArray(user.sseRoles)
+    ? user.sseRoles.map((r) => String(r).trim().toLowerCase())
+    : [];
+  const perms = Array.isArray(user.ssePermissions)
+    ? user.ssePermissions.map((p) => String(p).trim().toLowerCase())
+    : [];
+
+  if (
+    role === "admin" ||
+    role === "head" ||
+    role === "owner" ||
+    roles.includes("admin") ||
+    roles.includes("head") ||
+    roles.includes("owner") ||
+    perms.includes("*") ||
+    perms.includes("accounts:admin")
+  ) {
+    return true;
+  }
+
+  const adminEmails = new Set(
+    (process.env.ADMIN_EMAILS || "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  if (user.email && adminEmails.has(user.email.trim().toLowerCase())) {
+    return true;
+  }
+
+  const adminUsernames = new Set(
+    (process.env.ADMIN_USERNAMES || "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase().replace(/^@+/, ""))
+      .filter(Boolean)
+  );
+  if (user.username && adminUsernames.has(user.username.trim().toLowerCase())) {
+    return true;
+  }
+
+  return false;
+}
+
 export async function getSseSession(): Promise<StoredSseSession | null> {
   const jar = await cookies();
   const raw = jar.get(SSE_SESSION_COOKIE)?.value;
@@ -176,6 +224,7 @@ export async function getSseSession(): Promise<StoredSseSession | null> {
   const parsed = decryptCookie<StoredSseSession>(raw);
   if (!parsed?.user?.sub) return null;
   if (parsed.expiresAt && Date.now() >= parsed.expiresAt) return null;
+  parsed.user.isAdmin = resolveIsAdminUser(parsed.user);
   return parsed;
 }
 
