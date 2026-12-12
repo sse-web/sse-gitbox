@@ -125,10 +125,16 @@ export async function extractStagedUploadContext(params: {
 
   for (const sf of params.stagedFiles) {
     if (!sf.included) continue;
+    if (!params.treatAllAsNew && sf.diffStatus === "unchanged") continue;
     const finalPath = params.resolvePath(sf.relativePath);
-    const status: "added" | "modified" = existingSet.has(finalPath)
-      ? "modified"
-      : "added";
+    const status: "added" | "modified" =
+      sf.diffStatus === "new"
+        ? "added"
+        : sf.diffStatus === "modified"
+          ? "modified"
+          : existingSet.has(finalPath)
+            ? "modified"
+            : "added";
     if (status === "added") addedPaths.push(finalPath);
     else modifiedPaths.push(finalPath);
 

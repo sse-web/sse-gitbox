@@ -85,43 +85,65 @@ export async function POST(req: Request) {
   const guard = await requireWriteGuard(owner, repo);
   if (!guard.ok) return guard.response;
 
+  const validFiles = files
+    .map((f) => ({ ...f, cleanPath: sanitizeRepoPath(f.path) }))
+    .filter((f) => Boolean(f.cleanPath));
+
   const results: Array<{ path: string; sha: string; mode: string }> = [];
+  const CONCURRENCY = 4;
 
-  for (const f of files) {
-    const cleanPath = sanitizeRepoPath(f.path);
-    if (!cleanPath) continue;
+  for (let i = 0; i < validFiles.length; i += CONCURRENCY) {
+    const chunk = validFiles.slice(i, i + CONCURRENCY);
+    const settled = await Promise.all(
+      chunk.map(async (f) => {
+        const blobRes = await ghFetch(`/repos/${owner}/${repo}/git/blobs`, {
+          method: "POST",
+          token: guard.token,
+          body: {
+            content: f.contentBase64,
+            encoding: "base64",
+          },
+          timeoutMs: 30_000,
+        });
 
-    const blobRes = await ghFetch(`/repos/${owner}/${repo}/git/blobs`, {
-      method: "POST",
-      token: guard.token,
-      body: {
-        content: f.contentBase64,
-        encoding: "base64",
-      },
-      timeoutMs: 30_000,
-    });
+        if (!blobRes.ok) {
+          const err = await readGitHubError(blobRes);
+          return {
+            ok: false as const,
+            status: blobRes.status,
+            error: `Failed uploading ${f.cleanPath}: ${err}`,
+          };
+        }
 
-    if (!blobRes.ok) {
-      const err = await readGitHubError(blobRes);
-      return NextResponse.json(
-        { error: `Failed uploading ${cleanPath}: ${err}` },
-        { status: blobRes.status }
-      );
+        const blobData = (await blobRes.json()) as { sha?: string };
+        if (!blobData.sha) {
+          return {
+            ok: false as const,
+            status: 500,
+            error: `GitHub did not return a blob SHA for ${f.cleanPath}.`,
+          };
+        }
+
+        return {
+          ok: true as const,
+          blob: {
+            path: f.cleanPath,
+            sha: blobData.sha,
+            mode: f.mode,
+          },
+        };
+      })
+    );
+
+    for (const item of settled) {
+      if (!item.ok) {
+        return NextResponse.json(
+          { error: item.error },
+          { status: item.status }
+        );
+      }
+      results.push(item.blob);
     }
-
-    const blobData = (await blobRes.json()) as { sha?: string };
-    if (!blobData.sha) {
-      return NextResponse.json(
-        { error: `GitHub did not return a blob SHA for ${cleanPath}.` },
-        { status: 500 }
-      );
-    }
-
-    results.push({
-      path: cleanPath,
-      sha: blobData.sha,
-      mode: f.mode,
-    });
   }
 
   return NextResponse.json(

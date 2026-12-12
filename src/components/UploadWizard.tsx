@@ -30,7 +30,16 @@ import {
   combineCommitMessage,
   extractStagedUploadContext,
 } from "@/lib/commit-context";
-import type { RepoTreeResponse, StagedUploadFile } from "@/lib/types";
+import {
+  buildBlobShaMap,
+  classifyFileDiff,
+  computeGitBlobHashes,
+} from "@/lib/git-blob-hash";
+import type {
+  GitTreeItem,
+  RepoTreeResponse,
+  StagedUploadFile,
+} from "@/lib/types";
 
 const IGNORED_SEGMENTS = new Set([
   ".git",
@@ -97,7 +106,26 @@ export function UploadWizard({
   const [targetDir, setTargetDir] = useState(initialTargetDir);
   const [stripTopFolder, setStripTopFolder] = useState(true);
   const [ignoreJunk, setIgnoreJunk] = useState(true);
+  const [skipUnchanged, setSkipUnchanged] = useState(true);
+  const [diffFilter, setDiffFilter] = useState<"changed" | "all" | "unchanged">(
+    "changed"
+  );
   const [parsing, setParsing] = useState(false);
+  const [hashingProgress, setHashingProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
+  const [branchTrees, setBranchTrees] = useState<Record<string, GitTreeItem[]>>(
+    () => ({ [repoData.branch]: repoData.items })
+  );
+  const [loadingBranchTree, setLoadingBranchTree] = useState(false);
+
+  useEffect(() => {
+    setBranchTrees((prev) => ({
+      ...prev,
+      [repoData.branch]: repoData.items,
+    }));
+  }, [repoData.branch, repoData.items]);
 
   // Clean Replace (4 steps on sse-gitbox)
   const [workBranch, setWorkBranch] = useState("sse-gitbox");
@@ -135,6 +163,9 @@ export function UploadWizard({
     commitSha: string;
     commitUrl: string;
     filesCommitted: number;
+    filesUploaded: number;
+    filesSkipped: number;
+    blobsReused: number;
   } | null>(null);
   const [mergeInfo, setMergeInfo] = useState<{
     base: string;
@@ -159,6 +190,9 @@ export function UploadWizard({
     commitSha: string;
     commitUrl: string;
     filesCommitted: number;
+    filesUploaded: number;
+    filesSkipped: number;
+    blobsReused: number;
   } | null>(null);
 
   const [busy, setBusy] = useState(false);
@@ -169,19 +203,157 @@ export function UploadWizard({
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const includedFiles = useMemo(
-    () => staged.filter((f) => f.included),
-    [staged]
+  const comparisonBranch =
+    mode === "direct" ? directBranch || repoData.branch : repoData.branch;
+
+  useEffect(() => {
+    if (
+      repoData.emptyRepo ||
+      !comparisonBranch ||
+      branchTrees[comparisonBranch]
+    ) {
+      return;
+    }
+    let cancelled = false;
+    setLoadingBranchTree(true);
+    fetch(
+      `/api/github/tree?owner=${encodeURIComponent(
+        repoData.owner
+      )}&repo=${encodeURIComponent(
+        repoData.repo
+      )}&branch=${encodeURIComponent(comparisonBranch)}`,
+      { cache: "no-store", credentials: "include" }
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: RepoTreeResponse | null) => {
+        if (!cancelled && d && Array.isArray(d.items)) {
+          setBranchTrees((prev) => ({
+            ...prev,
+            [comparisonBranch]: d.items,
+          }));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingBranchTree(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    comparisonBranch,
+    branchTrees,
+    repoData.emptyRepo,
+    repoData.owner,
+    repoData.repo,
+  ]);
+
+  const activeTreeItems = useMemo(
+    () => branchTrees[comparisonBranch] ?? repoData.items,
+    [branchTrees, comparisonBranch, repoData.items]
   );
-  const totalBytes = useMemo(
-    () => includedFiles.reduce((acc, f) => acc + f.size, 0),
-    [includedFiles]
+
+  const existingShaMap = useMemo(
+    () => buildBlobShaMap(activeTreeItems),
+    [activeTreeItems]
   );
 
   function finalRepoPath(rel: string): string {
     const cleanTarget = cleanRelPath(targetDir);
     return cleanTarget ? `${cleanTarget}/${rel}` : rel;
   }
+
+  // Re-evaluate diff status whenever target folder, target branch tree, or skipUnchanged changes
+  useEffect(() => {
+    setStaged((prev) => {
+      if (prev.length === 0) return prev;
+      const cleanTarget = cleanRelPath(targetDir);
+      let changedAny = false;
+      const next = prev.map((item) => {
+        if (!item.gitSha) return item;
+        const repoPath = cleanTarget
+          ? `${cleanTarget}/${item.relativePath}`
+          : item.relativePath;
+        const { diffStatus, existingSha } = classifyFileDiff({
+          gitSha: item.gitSha,
+          lfGitSha: item.lfGitSha,
+          existingSha: existingShaMap.get(repoPath),
+        });
+        const nextIncluded =
+          item.size > MAX_SINGLE_FILE_BYTES
+            ? false
+            : skipUnchanged
+              ? diffStatus !== "unchanged"
+              : true;
+
+        if (
+          item.diffStatus !== diffStatus ||
+          item.existingSha !== existingSha ||
+          item.included !== nextIncluded
+        ) {
+          changedAny = true;
+          return {
+            ...item,
+            diffStatus,
+            existingSha,
+            included: nextIncluded,
+          };
+        }
+        return item;
+      });
+      return changedAny ? next : prev;
+    });
+  }, [targetDir, existingShaMap, skipUnchanged]);
+
+  const didWipeBranch = Boolean(
+    mode === "clean_replace" && wipeInfo && !wipeInfo.skipped
+  );
+
+  const includedFiles = useMemo(
+    () => staged.filter((f) => f.included),
+    [staged]
+  );
+  const diffStats = useMemo(() => {
+    let newCount = 0;
+    let modifiedCount = 0;
+    let unchangedCount = 0;
+    let savedBytes = 0;
+    for (const f of staged) {
+      if (f.diffStatus === "new") newCount += 1;
+      else if (f.diffStatus === "modified") modifiedCount += 1;
+      else if (f.diffStatus === "unchanged") {
+        unchangedCount += 1;
+        if (!f.included || didWipeBranch) savedBytes += f.size;
+      }
+    }
+    return { newCount, modifiedCount, unchangedCount, savedBytes };
+  }, [staged, didWipeBranch]);
+
+  const unchangedReusableFiles = useMemo(
+    () =>
+      staged.filter(
+        (f) =>
+          f.diffStatus === "unchanged" &&
+          Boolean(f.existingSha) &&
+          !f.included
+      ),
+    [staged]
+  );
+
+  const visibleStaged = useMemo(() => {
+    if (diffFilter === "changed") {
+      return staged.filter((f) => f.diffStatus !== "unchanged" || f.included);
+    }
+    if (diffFilter === "unchanged") {
+      return staged.filter((f) => f.diffStatus === "unchanged");
+    }
+    return staged;
+  }, [staged, diffFilter]);
+
+  const totalBytes = useMemo(
+    () => includedFiles.reduce((acc, f) => acc + f.size, 0),
+    [includedFiles]
+  );
 
   function unwrapSingleRoot(
     items: Array<{ path: string; file: Blob; size: number }>
@@ -206,28 +378,102 @@ export function UploadWizard({
     return items;
   }
 
-  function handleLocalFiles(fileList: FileList | null) {
-    if (!fileList || fileList.length === 0) return;
-    setError(null);
-    const raw: Array<{ path: string; file: Blob; size: number }> = [];
-    for (const f of Array.from(fileList)) {
-      const rel = cleanRelPath(
-        (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name
-      );
-      if (!rel) continue;
-      if (ignoreJunk && shouldIgnorePath(rel)) continue;
-      raw.push({ path: rel, file: f, size: f.size });
+  async function stageAndDiffItems(
+    processed: Array<{ path: string; file: Blob; size: number }>
+  ): Promise<StagedUploadFile[]> {
+    if (processed.length === 0) return [];
+    const cleanTarget = cleanRelPath(targetDir);
+    const out: StagedUploadFile[] = new Array(processed.length);
+    const HASH_CONCURRENCY = 16;
+    const stamp = Date.now();
+
+    setHashingProgress({ done: 0, total: processed.length });
+    try {
+      for (let i = 0; i < processed.length; i += HASH_CONCURRENCY) {
+        const chunk = processed.slice(i, i + HASH_CONCURRENCY);
+        await Promise.all(
+          chunk.map(async (it, offset) => {
+            const idx = i + offset;
+            const repoPath = cleanTarget ? `${cleanTarget}/${it.path}` : it.path;
+            const existingSha = existingShaMap.get(repoPath);
+
+            // Fast path: if file doesn't exist in repo, it's definitely "new"
+            if (!existingSha) {
+              out[idx] = {
+                id: `${stamp}-${idx}-${it.path}`,
+                relativePath: it.path,
+                size: it.size,
+                file: it.file,
+                included: it.size <= MAX_SINGLE_FILE_BYTES,
+                diffStatus: "new",
+              };
+              return;
+            }
+
+            const hashes = await computeGitBlobHashes(it.file);
+            const { diffStatus, existingSha: matchedSha } = classifyFileDiff({
+              gitSha: hashes.gitSha,
+              lfGitSha: hashes.lfGitSha,
+              existingSha,
+            });
+            const included =
+              it.size > MAX_SINGLE_FILE_BYTES
+                ? false
+                : skipUnchanged
+                  ? diffStatus !== "unchanged"
+                  : true;
+
+            out[idx] = {
+              id: `${stamp}-${idx}-${it.path}`,
+              relativePath: it.path,
+              size: it.size,
+              file: it.file,
+              included,
+              gitSha: hashes.gitSha,
+              lfGitSha: hashes.lfGitSha,
+              diffStatus,
+              existingSha: matchedSha,
+            };
+          })
+        );
+        setHashingProgress({
+          done: Math.min(processed.length, i + chunk.length),
+          total: processed.length,
+        });
+      }
+    } finally {
+      setHashingProgress(null);
     }
-    const processed = unwrapSingleRoot(raw);
-    const next: StagedUploadFile[] = processed.map((it, idx) => ({
-      id: `${Date.now()}-${idx}-${it.path}`,
-      relativePath: it.path,
-      size: it.size,
-      file: it.file,
-      included: it.size <= MAX_SINGLE_FILE_BYTES,
-    }));
-    setStaged(next);
-    if (next.length === 0) setError("No valid files selected.");
+
+    const hasChanged = out.some((f) => f.diffStatus !== "unchanged");
+    const hasUnchanged = out.some((f) => f.diffStatus === "unchanged");
+    setDiffFilter(hasChanged && hasUnchanged ? "changed" : "all");
+    return out;
+  }
+
+  async function handleLocalFiles(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    setParsing(true);
+    setError(null);
+    try {
+      const raw: Array<{ path: string; file: Blob; size: number }> = [];
+      for (const f of Array.from(fileList)) {
+        const rel = cleanRelPath(
+          (f as File & { webkitRelativePath?: string }).webkitRelativePath ||
+            f.name
+        );
+        if (!rel) continue;
+        if (ignoreJunk && shouldIgnorePath(rel)) continue;
+        raw.push({ path: rel, file: f, size: f.size });
+      }
+      const processed = unwrapSingleRoot(raw);
+      const next = await stageAndDiffItems(processed);
+      setStaged(next);
+      setSourceArchiveName("");
+      if (next.length === 0) setError("No valid files selected.");
+    } finally {
+      setParsing(false);
+    }
   }
 
   async function handleZipFile(fileList: FileList | null) {
@@ -247,13 +493,7 @@ export function UploadWizard({
         raw.push({ path: rel, file: blob, size: blob.size });
       }
       const processed = unwrapSingleRoot(raw);
-      const next: StagedUploadFile[] = processed.map((it, idx) => ({
-        id: `${Date.now()}-${idx}-${it.path}`,
-        relativePath: it.path,
-        size: it.size,
-        file: it.file,
-        included: it.size <= MAX_SINGLE_FILE_BYTES,
-      }));
+      const next = await stageAndDiffItems(processed);
       setStaged(next);
       setSourceArchiveName(zf.name);
       setUploadMsg(`feat: upload extracted ${zf.name} via SSE GitBox`);
@@ -272,10 +512,40 @@ export function UploadWizard({
     message: string;
     replaceFolder?: string;
     emptyRepo?: boolean;
+    reuseUnchangedAfterWipe?: boolean;
   }) {
-    if (includedFiles.length === 0) {
-      throw new Error("Pick a folder, .ZIP archive, or files first.");
+    // Unchanged files whose existing GitHub blob SHA can be reused without re-uploading
+    const reusableBlobs: Array<{ path: string; sha: string; mode: "100644" }> =
+      opts.reuseUnchangedAfterWipe
+        ? unchangedReusableFiles
+            .filter((f) => Boolean(f.existingSha))
+            .map((f) => ({
+              path: finalRepoPath(f.relativePath),
+              sha: String(f.existingSha),
+              mode: "100644" as const,
+            }))
+        : [];
+
+    // Paths to keep untouched when replaceFolder is enabled without re-uploading them
+    const preservePaths =
+      opts.replaceFolder && !opts.reuseUnchangedAfterWipe
+        ? staged
+            .filter((f) => f.diffStatus === "unchanged" && !f.included)
+            .map((f) => finalRepoPath(f.relativePath))
+        : [];
+
+    if (
+      includedFiles.length === 0 &&
+      reusableBlobs.length === 0 &&
+      !opts.replaceFolder
+    ) {
+      throw new Error(
+        staged.length > 0 && diffStats.unchangedCount === staged.length
+          ? "All selected files are already identical to the repository — nothing changed to upload."
+          : "Pick a folder, .ZIP archive, or files first."
+      );
     }
+
     const oversized = includedFiles.find((f) => f.size > MAX_SINGLE_FILE_BYTES);
     if (oversized) {
       throw new Error(
@@ -288,7 +558,7 @@ export function UploadWizard({
     let bootstrapFile: { path: string; contentBase64: string } | undefined;
     let filesToBlob = includedFiles;
 
-    if (opts.emptyRepo) {
+    if (opts.emptyRepo && includedFiles.length > 0) {
       const first = includedFiles[0];
       bootstrapFile = {
         path: finalRepoPath(first.relativePath),
@@ -324,16 +594,20 @@ export function UploadWizard({
       }
     }
 
-    const uploadedBlobs: Array<{ path: string; sha: string; mode: "100644" }> = [];
+    const uploadedBlobs: Array<{ path: string; sha: string; mode: "100644" }> =
+      [...reusableBlobs];
+    const uploadTotal = Math.max(1, includedFiles.length);
     let done = includedFiles.length - filesToBlob.length;
     let batch: Array<{ path: string; contentBase64: string; mode: "100644" }> = [];
     let batchBytes = 0;
 
-    setProgress({
-      label: `Uploading ${done}/${includedFiles.length} files...`,
-      done,
-      total: includedFiles.length,
-    });
+    if (filesToBlob.length > 0) {
+      setProgress({
+        label: `Uploading ${done}/${includedFiles.length} changed files...`,
+        done,
+        total: uploadTotal,
+      });
+    }
 
     const flushBatch = async () => {
       if (batch.length === 0) return;
@@ -354,9 +628,9 @@ export function UploadWizard({
       }
       done += batch.length;
       setProgress({
-        label: `Uploaded ${done}/${includedFiles.length} files...`,
+        label: `Uploaded ${done}/${includedFiles.length} changed files...`,
         done,
-        total: includedFiles.length,
+        total: uploadTotal,
       });
       batch = [];
       batchBytes = 0;
@@ -364,8 +638,8 @@ export function UploadWizard({
 
     for (const f of filesToBlob) {
       if (
-        batch.length >= 10 ||
-        (batch.length > 0 && batchBytes + f.size > 1_600_000)
+        batch.length >= 12 ||
+        (batch.length > 0 && batchBytes + f.size > 1_800_000)
       ) {
         await flushBatch();
       }
@@ -379,9 +653,12 @@ export function UploadWizard({
     await flushBatch();
 
     setProgress({
-      label: "Creating atomic Git commit...",
-      done: includedFiles.length,
-      total: includedFiles.length,
+      label:
+        reusableBlobs.length > 0
+          ? `Creating commit (${includedFiles.length} uploaded, ${reusableBlobs.length} reused)...`
+          : "Creating atomic Git commit...",
+      done: uploadTotal,
+      total: uploadTotal,
     });
 
     const commitRes = await fetch("/api/github/commit", {
@@ -395,6 +672,7 @@ export function UploadWizard({
         newBranch: opts.newBranch || "",
         message: opts.message,
         blobs: uploadedBlobs,
+        preservePaths,
         replaceFolder: opts.replaceFolder || "",
         removeCleanMarker: true,
         ...(bootstrapFile ? { emptyRepoBootstrap: bootstrapFile } : {}),
@@ -403,11 +681,18 @@ export function UploadWizard({
     const commitJson = await commitRes.json();
     if (!commitRes.ok) throw new Error(commitJson.error || "Commit failed.");
 
+    const skippedCount = staged.filter(
+      (f) => f.diffStatus === "unchanged" && !f.included
+    ).length;
+
     return {
       branch: String(commitJson.branch || opts.branch),
       commitSha: String(commitJson.commitSha || ""),
       commitUrl: String(commitJson.commitUrl || ""),
-      filesCommitted: includedFiles.length,
+      filesCommitted: Number(commitJson.filesCommitted ?? uploadedBlobs.length),
+      filesUploaded: includedFiles.length,
+      filesSkipped: opts.reuseUnchangedAfterWipe ? 0 : skippedCount,
+      blobsReused: reusableBlobs.length,
     };
   }
 
@@ -593,6 +878,7 @@ export function UploadWizard({
           uploadDesc,
           "feat: upload fresh files via SSE GitBox"
         ),
+        reuseUnchangedAfterWipe: Boolean(wipeInfo && !wipeInfo.skipped),
       });
       setLastUploadedPaths(uploadedFinalPaths);
       setUploadInfo(res);
@@ -728,8 +1014,33 @@ export function UploadWizard({
             />
             Skip <code>node_modules</code> &amp; <code>.git</code>
           </label>
+          {!repoData.emptyRepo && (
+            <label
+              className="flex items-center gap-1.5 font-semibold text-emerald-400"
+              title="Compares local Git SHA-1 hashes against the repository and ignores unchanged files automatically"
+            >
+              <input
+                type="checkbox"
+                checked={skipUnchanged}
+                onChange={(e) => setSkipUnchanged(e.target.checked)}
+                className="h-3.5 w-3.5 accent-emerald-500"
+              />
+              Skip unchanged files (Smart Diff)
+            </label>
+          )}
         </div>
       </div>
+
+      {(hashingProgress || loadingBranchTree) && (
+        <div className="flex items-center gap-2 rounded-2xl border border-blue-500/35 bg-blue-500/10 px-3.5 py-2.5 text-xs font-semibold text-blue-300">
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+          <span>
+            {hashingProgress
+              ? `Checking files against GitHub (${hashingProgress.done}/${hashingProgress.total})...`
+              : `Loading file tree for ${comparisonBranch}...`}
+          </span>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <button
@@ -779,12 +1090,107 @@ export function UploadWizard({
       </div>
 
       {staged.length > 0 && (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
+          {/* Smart Diff Summary Bar */}
+          {!repoData.emptyRepo && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/8 px-3.5 py-2.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 font-extrabold text-emerald-300">
+                  {diffStats.newCount} New
+                </span>
+                <span className="rounded-md bg-amber-500/20 px-2 py-0.5 font-extrabold text-amber-300">
+                  {diffStats.modifiedCount} Modified
+                </span>
+                <span className="gb-inset gb-text-muted rounded-md px-2 py-0.5 font-bold">
+                  {diffStats.unchangedCount} Unchanged{" "}
+                  {didWipeBranch
+                    ? "(reused)"
+                    : skipUnchanged
+                      ? "(skipped)"
+                      : ""}
+                </span>
+                {diffStats.savedBytes > 0 && (
+                  <span className="font-semibold text-emerald-400">
+                    Saved {formatBytes(diffStats.savedBytes)} upload
+                  </span>
+                )}
+              </div>
+
+              {diffStats.unchangedCount > 0 && (
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      {
+                        id: "changed" as const,
+                        label: `Changed (${diffStats.newCount + diffStats.modifiedCount})`,
+                      },
+                      { id: "all" as const, label: `All (${staged.length})` },
+                      {
+                        id: "unchanged" as const,
+                        label: `Unchanged (${diffStats.unchangedCount})`,
+                      },
+                    ]
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setDiffFilter(tab.id)}
+                      className={`rounded-lg px-2 py-0.5 text-[10px] font-bold transition ${
+                        diffFilter === tab.id
+                          ? "bg-blue-600 text-white"
+                          : "gb-inset gb-text-muted hover:text-white"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* All Unchanged Notice */}
+          {!repoData.emptyRepo &&
+            includedFiles.length === 0 &&
+            diffStats.unchangedCount > 0 &&
+            !didWipeBranch && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/12 px-4 py-3 text-xs text-emerald-300">
+                <span className="flex items-center gap-2 font-bold">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                  All {diffStats.unchangedCount} selected files already match{" "}
+                  <code>{comparisonBranch}</code> — nothing changed to upload!
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSkipUnchanged(false)}
+                  className="rounded-lg border border-emerald-500/40 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/20"
+                >
+                  Force Upload Anyway
+                </button>
+              </div>
+            )}
+
+          {didWipeBranch && unchangedReusableFiles.length > 0 && (
+            <div className="rounded-2xl border border-blue-500/35 bg-blue-500/10 px-3.5 py-2.5 text-[11px] font-semibold text-blue-300">
+              Smart Blob Reuse: {unchangedReusableFiles.length} unchanged files
+              will reuse their existing GitHub blobs (0 B uploaded) — only{" "}
+              <strong>{includedFiles.length}</strong> changed file
+              {includedFiles.length === 1 ? "" : "s"} will be uploaded!
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="gb-text-secondary font-bold">
-              Ready to upload:{" "}
+              Uploading:{" "}
               <strong className="text-emerald-400">{includedFiles.length}</strong>{" "}
-              file{includedFiles.length === 1 ? "" : "s"} ({formatBytes(totalBytes)})
+              changed file{includedFiles.length === 1 ? "" : "s"} (
+              {formatBytes(totalBytes)})
+              {diffStats.unchangedCount > 0 && skipUnchanged && !didWipeBranch && (
+                <span className="gb-text-muted font-normal">
+                  {" "}
+                  · ignoring {diffStats.unchangedCount} unchanged
+                </span>
+              )}
             </span>
             <button
               type="button"
@@ -795,53 +1201,81 @@ export function UploadWizard({
               Clear Selection
             </button>
           </div>
-          <div className="gb-inset gb-divider max-h-56 divide-y overflow-y-auto rounded-2xl">
-            {staged.map((f) => {
-              const tooBig = f.size > MAX_SINGLE_FILE_BYTES;
-              return (
-                <div
-                  key={f.id}
-                  className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
-                >
-                  <button
-                    type="button"
-                    disabled={tooBig}
-                    onClick={() =>
-                      setStaged((prev) =>
-                        prev.map((x) =>
-                          x.id === f.id ? { ...x, included: !x.included } : x
-                        )
-                      )
-                    }
-                    className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:opacity-50"
-                  >
-                    <span
-                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                        f.included
-                          ? "border-blue-500 bg-blue-600 text-white"
-                          : "border-slate-500/60"
-                      }`}
-                    >
-                      {f.included && <Check className="h-3 w-3" />}
+          <div className="gb-inset gb-divider max-h-60 divide-y overflow-y-auto rounded-2xl">
+            {visibleStaged.length === 0 ? (
+              <div className="gb-text-muted px-4 py-6 text-center text-xs">
+                No files in this filter view.
+              </div>
+            ) : (
+              visibleStaged.map((f) => {
+                const tooBig = f.size > MAX_SINGLE_FILE_BYTES;
+                const statusBadge =
+                  f.diffStatus === "new" ? (
+                    <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-emerald-400">
+                      New
                     </span>
-                    <SseFileIcon
-                      filename={f.relativePath}
-                      className="h-4 w-4 shrink-0"
-                    />
-                    <code className="gb-text-primary truncate font-mono text-[11px]">
-                      {finalRepoPath(f.relativePath)}
-                    </code>
-                  </button>
-                  <span
-                    className={`shrink-0 font-mono text-[10px] ${
-                      tooBig ? "font-bold text-rose-400" : "gb-text-muted"
+                  ) : f.diffStatus === "modified" ? (
+                    <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-400">
+                      Modified
+                    </span>
+                  ) : f.diffStatus === "unchanged" ? (
+                    <span className="gb-inset gb-text-muted shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase">
+                      {didWipeBranch ? "Reused" : "Unchanged"}
+                    </span>
+                  ) : null;
+
+                return (
+                  <div
+                    key={f.id}
+                    className={`flex items-center justify-between gap-2 px-3 py-2 text-xs ${
+                      !f.included && f.diffStatus === "unchanged"
+                        ? "opacity-60"
+                        : ""
                     }`}
                   >
-                    {formatBytes(f.size)}
-                  </span>
-                </div>
-              );
-            })}
+                    <button
+                      type="button"
+                      disabled={tooBig}
+                      onClick={() =>
+                        setStaged((prev) =>
+                          prev.map((x) =>
+                            x.id === f.id ? { ...x, included: !x.included } : x
+                          )
+                        )
+                      }
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:opacity-50"
+                    >
+                      <span
+                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                          f.included
+                            ? "border-blue-500 bg-blue-600 text-white"
+                            : "border-slate-500/60"
+                        }`}
+                      >
+                        {f.included && <Check className="h-3 w-3" />}
+                      </span>
+                      <SseFileIcon
+                        filename={f.relativePath}
+                        className="h-4 w-4 shrink-0"
+                      />
+                      <code className="gb-text-primary truncate font-mono text-[11px]">
+                        {finalRepoPath(f.relativePath)}
+                      </code>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {statusBadge}
+                      <span
+                        className={`font-mono text-[10px] ${
+                          tooBig ? "font-bold text-rose-400" : "gb-text-muted"
+                        }`}
+                      >
+                        {formatBytes(f.size)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       )}
@@ -858,7 +1292,7 @@ export function UploadWizard({
         webkitdirectory=""
         className="hidden"
         onChange={(e) => {
-          handleLocalFiles(e.target.files);
+          void handleLocalFiles(e.target.files);
           e.target.value = "";
         }}
       />
@@ -878,7 +1312,7 @@ export function UploadWizard({
         multiple
         className="hidden"
         onChange={(e) => {
-          handleLocalFiles(e.target.files);
+          void handleLocalFiles(e.target.files);
           e.target.value = "";
         }}
       />
@@ -1237,7 +1671,12 @@ export function UploadWizard({
 
             <button
               type="button"
-              disabled={busy || !branchInfo || includedFiles.length === 0}
+              disabled={
+                busy ||
+                !branchInfo ||
+                (includedFiles.length === 0 &&
+                  !(didWipeBranch && unchangedReusableFiles.length > 0))
+              }
               onClick={() => void handleStep3Upload()}
               className="inline-flex items-center gap-2 rounded-2xl bg-emerald-600 px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-emerald-600/25 hover:bg-emerald-500 disabled:opacity-50"
             >
@@ -1246,8 +1685,11 @@ export function UploadWizard({
               ) : (
                 <UploadCloud className="h-4 w-4" />
               )}
-              Upload {includedFiles.length || ""} File
-              {includedFiles.length === 1 ? "" : "s"} &amp; Commit
+              {includedFiles.length === 0 && didWipeBranch && unchangedReusableFiles.length > 0
+                ? `Commit ${unchangedReusableFiles.length} Reused Files`
+                : `Upload ${includedFiles.length || ""} Changed File${
+                    includedFiles.length === 1 ? "" : "s"
+                  } & Commit`}
             </button>
           </div>
         </section>
@@ -1293,8 +1735,13 @@ export function UploadWizard({
                 <div>
                   <div className="font-bold text-emerald-400">Upload Commit</div>
                   <div className="gb-text-muted text-[11px]">
-                    Pushed {uploadInfo.filesCommitted} files ·{" "}
-                    <code>{uploadInfo.commitSha.slice(0, 7)}</code>
+                    Uploaded {uploadInfo.filesUploaded} changed
+                    {uploadInfo.blobsReused > 0
+                      ? ` · reused ${uploadInfo.blobsReused} unchanged`
+                      : uploadInfo.filesSkipped > 0
+                        ? ` · skipped ${uploadInfo.filesSkipped} unchanged`
+                        : ""}{" "}
+                    · <code>{uploadInfo.commitSha.slice(0, 7)}</code>
                   </div>
                 </div>
                 <ExternalLink className="gb-text-muted h-4 w-4" />
@@ -1390,7 +1837,7 @@ export function UploadWizard({
           <div className="flex justify-end pt-2">
             <button
               type="button"
-              disabled={includedFiles.length === 0}
+              disabled={staged.length === 0 || Boolean(hashingProgress)}
               onClick={() => setStep(2)}
               className="inline-flex items-center gap-2 rounded-2xl bg-blue-600 px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-blue-600/25 hover:bg-blue-500 disabled:opacity-50"
             >
@@ -1416,8 +1863,12 @@ export function UploadWizard({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-xs text-emerald-300">
               <span className="flex items-center gap-2 font-bold">
                 <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                Committed {directResult.filesCommitted} files to{" "}
-                <code>{directResult.branch}</code> (
+                Uploaded {directResult.filesUploaded} changed file
+                {directResult.filesUploaded === 1 ? "" : "s"}
+                {directResult.filesSkipped > 0
+                  ? ` (skipped ${directResult.filesSkipped} unchanged)`
+                  : ""}{" "}
+                to <code>{directResult.branch}</code> (
                 <code>{directResult.commitSha.slice(0, 7)}</code>)
               </span>
               <a
@@ -1457,6 +1908,44 @@ export function UploadWizard({
               />
             </div>
           </div>
+
+          {!repoData.emptyRepo && staged.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/8 px-3.5 py-2.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2">
+                {loadingBranchTree ? (
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-blue-300">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Comparing against <code>{comparisonBranch}</code>...
+                  </span>
+                ) : (
+                  <>
+                    <span className="gb-text-secondary font-bold">
+                      Diff vs <code>{comparisonBranch}</code>:
+                    </span>
+                    <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 font-extrabold text-emerald-300">
+                      {diffStats.newCount} New
+                    </span>
+                    <span className="rounded-md bg-amber-500/20 px-2 py-0.5 font-extrabold text-amber-300">
+                      {diffStats.modifiedCount} Modified
+                    </span>
+                    <span className="gb-inset gb-text-muted rounded-md px-2 py-0.5 font-bold">
+                      {diffStats.unchangedCount} Unchanged{" "}
+                      {skipUnchanged ? "(ignored)" : "(included)"}
+                    </span>
+                  </>
+                )}
+              </div>
+              <label className="flex items-center gap-1.5 font-semibold text-emerald-400">
+                <input
+                  type="checkbox"
+                  checked={skipUnchanged}
+                  onChange={(e) => setSkipUnchanged(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-emerald-500"
+                />
+                Skip unchanged
+              </label>
+            </div>
+          )}
 
           <CommitMessageFields
             titleLabel="Commit Title"
@@ -1514,7 +2003,11 @@ export function UploadWizard({
 
             <button
               type="button"
-              disabled={busy || includedFiles.length === 0}
+              disabled={
+                busy ||
+                (includedFiles.length === 0 &&
+                  !(directReplaceFolder && Boolean(cleanRelPath(targetDir))))
+              }
               onClick={() => void handleDirectCommit()}
               className="inline-flex items-center gap-2 rounded-2xl bg-emerald-600 px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-emerald-600/25 hover:bg-emerald-500 disabled:opacity-50"
             >
@@ -1523,7 +2016,7 @@ export function UploadWizard({
               ) : (
                 <UploadCloud className="h-4 w-4" />
               )}
-              Commit {includedFiles.length} File
+              Commit {includedFiles.length} Changed File
               {includedFiles.length === 1 ? "" : "s"}
             </button>
           </div>

@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.6.0] - 2026-12-12
+
+### Added
+- **Smart Diff & Skip Unchanged Files (`src/lib/git-blob-hash.ts`, `src/components/UploadWizard.tsx`):**
+  - Automatically computes GitHub-compatible Git blob SHA-1 hashes (`SHA-1("blob <size>\0<bytes>")`) in the browser (with CRLF-to-LF line-ending tolerance and a pure-JS SHA-1 fallback) whenever you pick a folder, `.ZIP` archive, or files.
+  - Compares every staged file against the target branch's Git tree (`New`, `Modified`, or `Unchanged`) with zero extra GitHub API calls and automatically ignores unchanged files so only changed files are uploaded.
+  - Added a **Skip unchanged files (Smart Diff)** toggle, diff summary bar (`New` / `Modified` / `Unchanged` + upload bytes saved), filter tabs (`Changed`, `All`, `Unchanged`), and automatic branch-tree fetching when switching target branches in Direct Upload.
+  - Added **Smart Blob Reuse** for Clean Replace after a Step 2 Wipe: unchanged files reuse their existing GitHub blob SHAs directly in the Step 3 tree without re-uploading a single byte.
+
+### Changed
+- **Faster Parallel Blob Uploads (`POST /api/github/blob`):** Upgraded sequential per-file blob creation to bounded parallel uploads (concurrency of 4) to speed up uploading changed files.
+- **Safe Folder Replacement (`POST /api/github/commit`):** Added `preservePaths` support so Direct Upload with **Replace folder completely** keeps skipped unchanged files intact while still deleting removed files.
+- **Sharper AI Commit Messages (`src/lib/commit-context.ts`):** Excluded unchanged files from AI commit analysis so generated titles and descriptions reflect only truly added or modified files.
+- Updated `package.json`, `package-lock.json`, `/api/endpoints`, `/api/health`, `README.md`, `.env.example`, and `User-Agent` to `3.6.0`.
+
+---
+
 ## [3.5.0] - 2026-12-11
 
 ### Added

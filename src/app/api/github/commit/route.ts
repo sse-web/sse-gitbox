@@ -35,6 +35,11 @@ const commitSchema = z.object({
     .max(1000)
     .optional()
     .default([]),
+  preservePaths: z
+    .array(z.string().trim().min(1).max(500))
+    .max(4000)
+    .optional()
+    .default([]),
   replaceFolder: z.string().trim().max(400).optional().default(""),
   removeCleanMarker: z.boolean().optional().default(true),
   emptyRepoBootstrap: z
@@ -63,6 +68,7 @@ export async function POST(req: Request) {
     message,
     blobs,
     deletePaths,
+    preservePaths,
     replaceFolder,
     removeCleanMarker,
     emptyRepoBootstrap,
@@ -80,7 +86,12 @@ export async function POST(req: Request) {
     );
   }
 
-  if (blobs.length === 0 && deletePaths.length === 0 && !emptyRepoBootstrap) {
+  if (
+    blobs.length === 0 &&
+    deletePaths.length === 0 &&
+    !emptyRepoBootstrap &&
+    !sanitizeRepoPath(replaceFolder)
+  ) {
     return NextResponse.json(
       { error: "No files or deletions included in this commit." },
       { status: 400 }
@@ -179,6 +190,12 @@ export async function POST(req: Request) {
   }
 
   const uploadedPathSet = new Set<string>();
+  const preservedPathSet = new Set<string>();
+  for (const pp of preservePaths) {
+    const cleanPreserve = sanitizeRepoPath(pp);
+    if (cleanPreserve) preservedPathSet.add(cleanPreserve);
+  }
+
   const treeEntries: Array<{
     path: string;
     mode: string;
@@ -229,7 +246,8 @@ export async function POST(req: Request) {
         if (
           prefix &&
           item.path.startsWith(prefix) &&
-          !uploadedPathSet.has(item.path)
+          !uploadedPathSet.has(item.path) &&
+          !preservedPathSet.has(item.path)
         ) {
           treeEntries.push({
             path: item.path,
@@ -251,6 +269,13 @@ export async function POST(req: Request) {
       type: "blob",
       sha: null,
     });
+  }
+
+  if (treeEntries.length === 0) {
+    return NextResponse.json(
+      { error: "All selected files are already identical to the repository — nothing changed to commit." },
+      { status: 400 }
+    );
   }
 
   const newTreeRes = await ghFetch(`/repos/${owner}/${repo}/git/trees`, {

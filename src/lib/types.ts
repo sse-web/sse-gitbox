@@ -67,12 +67,18 @@ export interface RepoTreeResponse {
   items: GitTreeItem[];
 }
 
+export type UploadDiffStatus = "new" | "modified" | "unchanged";
+
 export interface StagedUploadFile {
   id: string;
   relativePath: string;
   size: number;
   file: File | Blob;
   included: boolean;
+  gitSha?: string;
+  lfGitSha?: string;
+  diffStatus?: UploadDiffStatus;
+  existingSha?: string;
 }
 
 export interface AuthStateResponse {
