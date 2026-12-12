@@ -13,6 +13,7 @@ import {
   Copy,
   Download,
   Eye,
+  FilePlus2,
   FolderOpen,
   FolderTree,
   FolderUp,
@@ -30,6 +31,7 @@ import {
   CodeViewerPanel,
   type ViewingFileState,
 } from "@/components/CodeViewerPanel";
+import { NewFileModal } from "@/components/NewFileModal";
 import { SseFileIcon, SseFolderIcon } from "@/components/SseFileIcons";
 import type { GitTreeItem, RepoTreeResponse } from "@/lib/types";
 
@@ -138,6 +140,7 @@ export function RepoFileManager({
   onChangeDir,
   onOpenUpload,
   onDeletePathsRequest,
+  onRepoMutated,
 }: {
   repoData: RepoTreeResponse;
   currentDir: string;
@@ -145,8 +148,10 @@ export function RepoFileManager({
   onChangeDir: (dir: string) => void;
   onOpenUpload?: () => void;
   onDeletePathsRequest?: (paths: string[]) => void;
+  onRepoMutated?: () => void;
 }) {
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
+  const [newFileOpen, setNewFileOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState<"list" | "grid">("list");
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -647,11 +652,25 @@ export function RepoFileManager({
         owner={repoData.owner}
         repo={repoData.repo}
         branch={repoData.branch}
+        canWrite={canWrite}
         downloading={singleBusySha === viewingFile.sha}
         onBack={() => setViewingFile(null)}
         onDownload={() =>
           void downloadSingleFile(viewingFile.sha, viewingFile.path)
         }
+        onFileCommitted={(nextContent, newSha) => {
+          setViewingFile((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  sha: newSha,
+                  content: nextContent,
+                  size: new TextEncoder().encode(nextContent).byteLength,
+                }
+              : null
+          );
+          onRepoMutated?.();
+        }}
       />
     );
   }
@@ -666,16 +685,38 @@ export function RepoFileManager({
         <p className="gb-text-muted text-xs">
           There are no files on branch <code>{repoData.branch}</code> yet.
         </p>
-        {canWrite && onOpenUpload && (
-          <button
-            type="button"
-            onClick={onOpenUpload}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-500"
-          >
-            <FolderUp className="h-3.5 w-3.5" />
-            Upload Files
-          </button>
+        {canWrite && (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => setNewFileOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500"
+            >
+              <FilePlus2 className="h-3.5 w-3.5" />
+              New File
+            </button>
+            {onOpenUpload && (
+              <button
+                type="button"
+                onClick={onOpenUpload}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-500"
+              >
+                <FolderUp className="h-3.5 w-3.5" />
+                Upload Files
+              </button>
+            )}
+          </div>
         )}
+        <NewFileModal
+          open={newFileOpen}
+          owner={repoData.owner}
+          repo={repoData.repo}
+          branch={repoData.branch}
+          currentDir={currentDir}
+          emptyRepo={true}
+          onClose={() => setNewFileOpen(false)}
+          onCreated={() => onRepoMutated?.()}
+        />
       </div>
     );
   }
@@ -729,7 +770,18 @@ export function RepoFileManager({
             </>
           )}
 
-          {/* Logged-in quick action pills (matches + Folder / + File / Upload bar in 54086.jpg) */}
+          {/* Logged-in quick action pills */}
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => setNewFileOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/45 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-400 transition hover:bg-emerald-600 hover:text-white"
+            >
+              <FilePlus2 className="h-3.5 w-3.5" />
+              New File
+            </button>
+          )}
+
           {canWrite && onOpenUpload && (
             <button
               type="button"
@@ -1318,6 +1370,19 @@ export function RepoFileManager({
           </div>
         </div>
       )}
+      <NewFileModal
+        open={newFileOpen}
+        owner={repoData.owner}
+        repo={repoData.repo}
+        branch={repoData.branch}
+        currentDir={currentDir}
+        emptyRepo={false}
+        onClose={() => setNewFileOpen(false)}
+        onCreated={(createdPath) => {
+          setNotice(`Created ${createdPath} on ${repoData.branch}`);
+          onRepoMutated?.();
+        }}
+      />
     </div>
   );
 }

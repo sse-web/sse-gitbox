@@ -157,3 +157,47 @@ export interface OwnerReposResponse {
   viewerLoggedIn: boolean;
   installUrl: string | null;
 }
+
+export interface RepoCommitSummary {
+  sha: string;
+  shortSha: string;
+  title: string;
+  description: string;
+  authorName: string;
+  authorLogin: string | null;
+  authorAvatar: string | null;
+  date: string;
+  htmlUrl: string;
+  verified: boolean;
+  parentCount: number;
+}
+
+export interface RepoCommitFileDiff {
+  filename: string;
+  previousFilename: string | null;
+  status: string;
+  additions: number;
+  deletions: number;
+  changes: number;
+  patch: string | null;
+  blobUrl: string | null;
+}
+
+export interface RepoCommitDetail {
+  sha: string;
+  shortSha: string;
+  title: string;
+  description: string;
+  authorName: string;
+  authorLogin: string | null;
+  authorAvatar: string | null;
+  date: string;
+  htmlUrl: string;
+  verified: boolean;
+  stats: {
+    total: number;
+    additions: number;
+    deletions: number;
+  };
+  files: RepoCommitFileDiff[];
+}

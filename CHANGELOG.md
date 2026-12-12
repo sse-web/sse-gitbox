@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.8.0] - 2026-12-12
+
+### Added
+- **Commit History & Live Commit Diff Inspector (`Commits` tab, `CommitHistoryPanel.tsx`, `GET /api/github/commits`, `GET /api/github/commits/[sha]`):**
+  - Added a dedicated **Commits** tab inside `/repo/[owner]/[repo]` (accessible for both public visitors and signed-in users) showing recent branch commits with author avatars, relative timestamps, verified badges, SHA copy buttons, file/folder path filtering, and pagination.
+  - Clicking any commit opens its live GitHub diff directly in GitBox with `+additions / -deletions`, collapsible file cards, status badges (`Added`, `Modified`, `Removed`, `Renamed`), and line-numbered unified diff hunks.
+- **Inline Code Editor with Live Diff Preview & AI Commit (`CodeViewerPanel.tsx`):**
+  - Added an **Edit** button on text/code files for signed-in users with write access, supporting live **Edit Code** / **Preview Diff** tabs, real-time `+additions / -deletions` hunk calculation, **Generate with AI** commit messaging from the live diff, and 1-click atomic commit straight to the active branch.
+- **Quick `+ New File` Creator (`NewFileModal.tsx`, `RepoFileManager.tsx`):**
+  - Added a **New File** button in the file manager toolbar (and empty-repo view) to create nested files directly in the browser with AI commit message generation and empty-repo bootstrap support.
+
+### Changed
+- Updated `package.json`, `package-lock.json`, `/api/endpoints`, `/api/health`, `/api/launcher-apps`, `README.md`, `.env.example`, `generated-api-routes.json`, and `User-Agent` to `3.8.0`.
+
+---
+
 ## [3.7.0] - 2026-12-12
 
 ### Added

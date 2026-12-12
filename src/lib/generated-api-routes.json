@@ -55,7 +55,7 @@
       "method": "GET",
       "path": "/api/endpoints",
       "service": "SSE GitBox",
-      "description": "Auto-discovered list of all SSE GitBox v3.7 API URLs and HTTP methods.",
+      "description": "Auto-discovered list of all SSE GitBox v3.8 API URLs and HTTP methods.",
       "protected": false
     },
     {
@@ -85,6 +85,20 @@
       "service": "SSE GitBox",
       "description": "Step 3 / Direct Upload \u2014 Create a single atomic Git commit from uploaded blobs or file deletions.",
       "protected": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/github/commits",
+      "service": "SSE GitBox",
+      "description": "List recent commits on a branch (with optional file path filter and pagination).",
+      "protected": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/github/commits/[sha]",
+      "service": "SSE GitBox",
+      "description": "Fetch full commit details, stats, and per-file unified Git diff patches for a commit SHA.",
+      "protected": false
     },
     {
       "method": "GET",

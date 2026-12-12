@@ -10,6 +10,7 @@ import {
   Folder,
   FolderGit2,
   FolderUp,
+  GitCommitHorizontal,
   Github,
   Globe,
   Lock,
@@ -20,6 +21,7 @@ import {
 } from "lucide-react";
 import { useGitBoxAuth } from "@/components/AuthProvider";
 import { BranchDropdown } from "@/components/BranchDropdown";
+import { CommitHistoryPanel } from "@/components/CommitHistoryPanel";
 import { DeleteWizard } from "@/components/DeleteWizard";
 import { RepoFileManager } from "@/components/RepoFileManager";
 import { UploadWizard } from "@/components/UploadWizard";
@@ -41,7 +43,9 @@ function RepoWorkspaceInner() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(sp.get("error"));
 
-  const [activeTab, setActiveTab] = useState<"files" | "upload" | "delete">("files");
+  const [activeTab, setActiveTab] = useState<
+    "files" | "commits" | "upload" | "delete"
+  >("files");
   const [pendingDeletePaths, setPendingDeletePaths] = useState<string[]>([]);
   const loadedTreeKeyRef = useRef<string>("");
 
@@ -120,7 +124,12 @@ function RepoWorkspaceInner() {
   }, [initialPath]);
 
   useEffect(() => {
-    if (auth && !auth.loggedIn && activeTab !== "files") {
+    if (
+      auth &&
+      !auth.loggedIn &&
+      activeTab !== "files" &&
+      activeTab !== "commits"
+    ) {
       setActiveTab("files");
     }
   }, [auth, activeTab]);
@@ -247,8 +256,8 @@ function RepoWorkspaceInner() {
             )}
           </div>
 
-          {/* Row 2: Clean Sub-Nav Pills (Files only for guests; Files + Upload + Delete when logged in) */}
-          {repoData && isLoggedIn && (
+          {/* Row 2: Clean Sub-Nav Pills (Files + Commits for all; Upload + Delete when logged in) */}
+          {repoData && (
             <div className="flex items-center gap-2 overflow-x-auto pb-3 pt-0.5 no-scrollbar">
               <button
                 type="button"
@@ -265,29 +274,46 @@ function RepoWorkspaceInner() {
 
               <button
                 type="button"
-                onClick={() => setActiveTab("upload")}
+                onClick={() => setActiveTab("commits")}
                 className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                  activeTab === "upload"
+                  activeTab === "commits"
                     ? "bg-blue-500/15 text-blue-400 ring-1 ring-inset ring-blue-500/35"
                     : "gb-text-muted hover:text-[var(--gb-text-primary)]"
                 }`}
               >
-                <FolderUp className="h-3.5 w-3.5" />
-                Upload Steps
+                <GitCommitHorizontal className="h-3.5 w-3.5" />
+                Commits
               </button>
 
-              <button
-                type="button"
-                onClick={() => setActiveTab("delete")}
-                className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                  activeTab === "delete"
-                    ? "bg-rose-500/15 text-rose-400 ring-1 ring-inset ring-rose-500/35"
-                    : "gb-text-muted hover:text-[var(--gb-text-primary)]"
-                }`}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete Steps
-              </button>
+              {isLoggedIn && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("upload")}
+                    className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                      activeTab === "upload"
+                        ? "bg-blue-500/15 text-blue-400 ring-1 ring-inset ring-blue-500/35"
+                        : "gb-text-muted hover:text-[var(--gb-text-primary)]"
+                    }`}
+                  >
+                    <FolderUp className="h-3.5 w-3.5" />
+                    Upload Steps
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("delete")}
+                    className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                      activeTab === "delete"
+                        ? "bg-rose-500/15 text-rose-400 ring-1 ring-inset ring-rose-500/35"
+                        : "gb-text-muted hover:text-[var(--gb-text-primary)]"
+                    }`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete Steps
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -345,6 +371,17 @@ function RepoWorkspaceInner() {
                       }
                     : undefined
                 }
+                onRepoMutated={() => void loadTree(repoData.branch, currentDir)}
+              />
+            )}
+
+            {activeTab === "commits" && (
+              <CommitHistoryPanel
+                key={`commits-${repoData.owner}/${repoData.repo}@${repoData.branch}`}
+                owner={repoData.owner}
+                repo={repoData.repo}
+                branch={repoData.branch}
+                initialPathFilter={currentDir}
               />
             )}
 

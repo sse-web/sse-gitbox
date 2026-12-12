@@ -2,16 +2,27 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
   Check,
+  CheckCircle2,
+  Code2,
   Copy,
   Download,
   ExternalLink,
+  FileDiff,
   Loader2,
+  Pencil,
+  Save,
   WrapText,
+  X,
 } from "lucide-react";
+import { CommitMessageFields } from "@/components/CommitMessageFields";
 import { SseFileIcon } from "@/components/SseFileIcons";
 import { useThemeMode } from "@/components/ThemeProvider";
+import type { CommitStyle } from "@/lib/ai-commit";
+import { combineCommitMessage } from "@/lib/commit-context";
+import { computeUnifiedDiff } from "@/lib/git-diff";
 import {
   detectLanguageFromPath,
   escapePlainCodeLines,
@@ -22,6 +33,16 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function utf8ToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
 }
 
 export interface ViewingFileState {
@@ -40,24 +61,64 @@ export function CodeViewerPanel({
   owner,
   repo,
   branch,
+  canWrite = false,
   downloading,
   onBack,
   onDownload,
+  onFileCommitted,
 }: {
   file: ViewingFileState;
   owner: string;
   repo: string;
   branch: string;
+  canWrite?: boolean;
   downloading: boolean;
   onBack: () => void;
   onDownload: () => void;
+  onFileCommitted?: (nextContent: string, newSha: string) => void;
 }) {
   const { mode } = useThemeMode();
   const [wordWrap, setWordWrap] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  // Inline Editor state
+  const [editing, setEditing] = useState(false);
+  const [editorTab, setEditorTab] = useState<"edit" | "diff">("edit");
+  const [draftContent, setDraftContent] = useState(file.content);
+  const [commitTitle, setCommitTitle] = useState("");
+  const [commitDesc, setCommitDesc] = useState("");
+  const [committing, setCommitting] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState<{
+    sha: string;
+    url: string;
+  } | null>(null);
+
   const canHighlight =
     !file.loading && !file.binary && !file.imageUrl && !file.error;
+  const canEdit = canWrite && canHighlight && file.size <= 1_200_000;
+
+  useEffect(() => {
+    setEditing(false);
+    setEditorTab("edit");
+    setDraftContent(file.content);
+    setCommitTitle("");
+    setCommitDesc("");
+    setSaveError(null);
+  }, [file.path, file.sha, file.content]);
+
+  const liveDiff = useMemo(() => {
+    if (!editing) return null;
+    return computeUnifiedDiff({
+      path: file.path,
+      oldText: file.content,
+      newText: draftContent,
+      contextLines: 3,
+      maxPatchChars: 24_000,
+    });
+  }, [editing, file.path, file.content, draftContent]);
+
+  const hasChanges = editing && draftContent !== file.content;
 
   const fallbackLines = useMemo(() => {
     if (!canHighlight) return [] as string[];
@@ -76,12 +137,10 @@ export function CodeViewerPanel({
   } | null>(null);
   const [highlighting, setHighlighting] = useState(false);
 
-  const fileKey = `${file.sha}:${file.path}`;
+  const fileKey = `${file.sha}:${file.path}:${file.content.length}`;
 
   useEffect(() => {
-    if (!canHighlight) {
-      setShikiResult(null);
-      setHighlighting(false);
+    if (!canHighlight || editing) {
       return;
     }
 
@@ -104,7 +163,7 @@ export function CodeViewerPanel({
     return () => {
       cancelled = true;
     };
-  }, [canHighlight, file.content, file.path, fileKey]);
+  }, [canHighlight, editing, file.content, file.path, fileKey]);
 
   const activeLines =
     shikiResult && shikiResult.key === fileKey
@@ -116,13 +175,123 @@ export function CodeViewerPanel({
       : detectedLabel;
 
   async function handleCopy() {
-    if (!file.content) return;
+    const src = editing ? draftContent : file.content;
+    if (!src) return;
     try {
-      await navigator.clipboard.writeText(file.content);
+      await navigator.clipboard.writeText(src);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
       /* ignore clipboard error */
+    }
+  }
+
+  async function handleGenerateAi(style: CommitStyle) {
+    const diff = computeUnifiedDiff({
+      path: file.path,
+      oldText: file.content,
+      newText: draftContent,
+      contextLines: 2,
+      maxPatchChars: 2400,
+    });
+    const res = await fetch("/api/ai/commit-message", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        owner,
+        repo,
+        branch,
+        operation: "upload",
+        style,
+        addedPaths: [],
+        modifiedPaths: [file.path],
+        deletedPaths: [],
+        totalAdditions: diff.additions,
+        totalDeletions: diff.deletions,
+        snippets: [
+          {
+            path: file.path,
+            status: "modified",
+            content: diff.unifiedPatch,
+            isDiff: true,
+            additions: diff.additions,
+            deletions: diff.deletions,
+          },
+        ],
+      }),
+    });
+    const j = await res.json();
+    if (!res.ok) throw new Error(j.error || "Could not generate commit message.");
+    return {
+      title: String(j.title || ""),
+      description: String(j.description || ""),
+      provider: String(j.provider || ""),
+      model: String(j.model || ""),
+      fallback: Boolean(j.fallback),
+    };
+  }
+
+  async function handleCommitEdit() {
+    if (!hasChanges) {
+      setSaveError("No changes made to this file yet.");
+      return;
+    }
+    setCommitting(true);
+    setSaveError(null);
+    try {
+      const contentBase64 = utf8ToBase64(draftContent);
+      const blobRes = await fetch("/api/github/blob", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          owner,
+          repo,
+          files: [{ path: file.path, contentBase64, mode: "100644" }],
+        }),
+      });
+      const blobJson = await blobRes.json();
+      if (!blobRes.ok || !blobJson.blobs?.[0]?.sha) {
+        throw new Error(blobJson.error || "Could not upload updated blob.");
+      }
+      const newBlobSha = String(blobJson.blobs[0].sha);
+      const fileNameOnly = file.path.split("/").pop() || file.path;
+      const fullMessage = combineCommitMessage(
+        commitTitle,
+        commitDesc,
+        `chore: update ${fileNameOnly}`
+      );
+
+      const commitRes = await fetch("/api/github/commit", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          owner,
+          repo,
+          branch,
+          message: fullMessage,
+          blobs: [{ path: file.path, sha: newBlobSha, mode: "100644" }],
+        }),
+      });
+      const commitJson = await commitRes.json();
+      if (!commitRes.ok) {
+        throw new Error(commitJson.error || "Could not commit file edit.");
+      }
+
+      setSavedNotice({
+        sha: String(commitJson.commitSha || "").slice(0, 7),
+        url: String(commitJson.commitUrl || ""),
+      });
+      setEditing(false);
+      setCommitTitle("");
+      setCommitDesc("");
+      onFileCommitted?.(draftContent, newBlobSha);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Commit failed.");
+    } finally {
+      setCommitting(false);
     }
   }
 
@@ -137,73 +306,134 @@ export function CodeViewerPanel({
   const activeThemeName = mode === "light" ? "One Light" : "Night Owl";
 
   return (
-    <div className="gb-card overflow-hidden rounded-2xl shadow-2xl">
-      {/* Top Editor Header Bar (2 clean rows on mobile, single row on desktop) */}
-      <div className="gb-divider flex flex-col gap-2.5 border-b px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
-        {/* Row 1: Back + File Icon + Full Path */}
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onBack}
-            title="Back to files"
-            className="gb-inset gb-text-primary inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition hover:border-blue-500 hover:text-blue-400"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </button>
-
-          <SseFileIcon filename={file.path} className="h-5 w-5 shrink-0" />
-
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <code
-                title={`/${file.path}`}
-                className="gb-text-primary truncate font-mono text-xs font-bold sm:text-sm"
+    <div className="space-y-3">
+      {savedNotice && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 text-xs text-emerald-300">
+          <span className="flex items-center gap-2 font-bold">
+            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+            Committed edit to <code>{branch}</code> (<code>{savedNotice.sha}</code>)
+          </span>
+          <div className="flex items-center gap-3">
+            {savedNotice.url && (
+              <a
+                href={savedNotice.url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-extrabold underline"
               >
-                /{file.path}
-              </code>
-              {languageLabel && (
-                <span className="shrink-0 rounded-md border border-blue-500/30 bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-bold text-blue-400">
-                  {languageLabel}
-                </span>
-              )}
-            </div>
+                View Commit
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => setSavedNotice(null)}
+              className="text-[11px] font-bold opacity-80 hover:opacity-100"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
-            {/* Desktop inline metadata */}
-            <div className="gb-text-muted mt-0.5 hidden items-center gap-1.5 whitespace-nowrap font-mono text-[10px] sm:flex">
+      <div className="gb-card overflow-hidden rounded-2xl shadow-2xl">
+        {/* Top Editor Header Bar */}
+        <div className="gb-divider flex flex-col gap-2.5 border-b px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onBack}
+              title="Back to files"
+              className="gb-inset gb-text-primary inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition hover:border-blue-500 hover:text-blue-400"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+
+            <SseFileIcon filename={file.path} className="h-5 w-5 shrink-0" />
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <code
+                  title={`/${file.path}`}
+                  className="gb-text-primary truncate font-mono text-xs font-bold sm:text-sm"
+                >
+                  /{file.path}
+                </code>
+                {languageLabel && (
+                  <span className="shrink-0 rounded-md border border-blue-500/30 bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-bold text-blue-400">
+                    {languageLabel}
+                  </span>
+                )}
+                {editing && (
+                  <span className="shrink-0 rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-400">
+                    Editing
+                  </span>
+                )}
+              </div>
+
+              <div className="gb-text-muted mt-0.5 hidden items-center gap-1.5 whitespace-nowrap font-mono text-[10px] sm:flex">
+                <span>{formatBytes(file.size)}</span>
+                {lineCount > 0 && (
+                  <>
+                    <span>·</span>
+                    <span>{lineCount} lines</span>
+                    <span>·</span>
+                    <span>
+                      {highlighting ? "Highlighting..." : activeThemeName}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Right Controls */}
+          <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-end">
+            <div className="gb-text-muted flex items-center gap-1.5 whitespace-nowrap font-mono text-[10px] sm:hidden">
               <span>{formatBytes(file.size)}</span>
               {lineCount > 0 && (
                 <>
                   <span>·</span>
-                  <span>{lineCount} lines</span>
-                  <span>·</span>
-                  <span>{highlighting ? "Highlighting..." : activeThemeName}</span>
+                  <span>{lineCount}L</span>
                 </>
               )}
             </div>
-          </div>
-        </div>
 
-        {/* Row 2 on mobile (Metadata left + Actions right) / Right Controls on desktop */}
-        <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-end">
-          <div className="gb-text-muted flex min-w-0 items-center gap-1.5 whitespace-nowrap font-mono text-[10px] sm:hidden">
-            <span>{formatBytes(file.size)}</span>
-            {lineCount > 0 && (
-              <>
-                <span>·</span>
-                <span>{lineCount} {lineCount === 1 ? "line" : "lines"}</span>
-              </>
-            )}
-            {highlighting && (
-              <>
-                <span>·</span>
-                <span>...</span>
-              </>
-            )}
-          </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {canEdit && !editing && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftContent(file.content);
+                    setEditorTab("edit");
+                    setSaveError(null);
+                    setEditing(true);
+                  }}
+                  title="Edit file inline"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-emerald-500/45 bg-emerald-500/15 px-2.5 text-xs font-extrabold text-emerald-400 transition hover:bg-emerald-600 hover:text-white"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span>Edit</span>
+                </button>
+              )}
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            {canHighlight && (
-              <>
+              {editing && (
+                <button
+                  type="button"
+                  disabled={committing}
+                  onClick={() => {
+                    setEditing(false);
+                    setDraftContent(file.content);
+                    setSaveError(null);
+                  }}
+                  className="gb-inset gb-text-secondary inline-flex h-8 items-center gap-1 rounded-xl px-2.5 text-xs font-bold hover:text-rose-400"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>Cancel</span>
+                </button>
+              )}
+
+              {canHighlight && !editing && (
                 <button
                   type="button"
                   onClick={() => setWordWrap((v) => !v)}
@@ -217,7 +447,9 @@ export function CodeViewerPanel({
                   <WrapText className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Wrap</span>
                 </button>
+              )}
 
+              {canHighlight && (
                 <button
                   type="button"
                   onClick={() => void handleCopy()}
@@ -236,101 +468,269 @@ export function CodeViewerPanel({
                     </>
                   )}
                 </button>
-              </>
-            )}
-
-            <a
-              href={githubBlobUrl}
-              target="_blank"
-              rel="noreferrer"
-              title="View on GitHub"
-              className="gb-inset gb-text-secondary hidden h-8 w-8 items-center justify-center rounded-xl transition hover:border-blue-500/60 hover:text-blue-400 sm:inline-flex"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-
-            <button
-              type="button"
-              disabled={downloading}
-              onClick={onDownload}
-              className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50 sm:px-3.5"
-            >
-              {downloading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Download className="h-3.5 w-3.5" />
               )}
-              <span>Download</span>
-            </button>
+
+              <a
+                href={githubBlobUrl}
+                target="_blank"
+                rel="noreferrer"
+                title="View on GitHub"
+                className="gb-inset gb-text-secondary hidden h-8 w-8 items-center justify-center rounded-xl transition hover:border-blue-500/60 hover:text-blue-400 sm:inline-flex"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+
+              {!editing && (
+                <button
+                  type="button"
+                  disabled={downloading}
+                  onClick={onDownload}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50 sm:px-3.5"
+                >
+                  {downloading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  <span>Download</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Code / Image Content Body — Hugs short files cleanly, scrolls long files */}
-      <div className="gb-code-view max-h-[75vh] overflow-auto">
-        {file.loading ? (
-          <div className="gb-text-muted flex items-center justify-center gap-2 py-12 text-xs">
-            <Loader2 className="h-4 w-4 animate-spin text-blue-400" />
-            Loading file...
-          </div>
-        ) : file.error ? (
-          <div className="py-10 text-center text-xs text-rose-400">
-            {file.error}
-          </div>
-        ) : file.imageUrl ? (
-          <div className="flex flex-col items-center justify-center gap-4 p-6">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={file.imageUrl}
-              alt={file.path}
-              className="max-h-[60vh] max-w-full rounded-xl border border-slate-800 object-contain"
+        {/* INLINE EDIT MODE WITH LIVE DIFF PREVIEW + AI COMMIT */}
+        {editing ? (
+          <div className="space-y-4 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="gb-inset inline-flex rounded-xl p-0.5 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setEditorTab("edit")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                    editorTab === "edit"
+                      ? "bg-blue-600 text-white"
+                      : "gb-text-muted hover:text-blue-400"
+                  }`}
+                >
+                  <Code2 className="h-3.5 w-3.5" />
+                  Edit Code
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditorTab("diff")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                    editorTab === "diff"
+                      ? "bg-blue-600 text-white"
+                      : "gb-text-muted hover:text-blue-400"
+                  }`}
+                >
+                  <FileDiff className="h-3.5 w-3.5" />
+                  Preview Diff
+                  {liveDiff && (liveDiff.additions > 0 || liveDiff.deletions > 0) && (
+                    <span className="ml-1 font-mono text-[10px]">
+                      <span className="text-emerald-300">
+                        +{liveDiff.additions}
+                      </span>{" "}
+                      <span className="text-rose-300">
+                        -{liveDiff.deletions}
+                      </span>
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              <span className="gb-text-muted font-mono text-[11px]">
+                Branch: <strong className="gb-text-primary">{branch}</strong>
+              </span>
+            </div>
+
+            {editorTab === "edit" ? (
+              <textarea
+                rows={18}
+                value={draftContent}
+                disabled={committing}
+                onChange={(e) => setDraftContent(e.target.value)}
+                spellCheck={false}
+                className="gb-code-view w-full rounded-2xl border border-[var(--gb-border)] p-4 font-mono text-xs leading-6 focus:border-blue-500 focus:outline-none sm:text-[13px]"
+              />
+            ) : (
+              <div className="gb-code-view max-h-[55vh] overflow-auto rounded-2xl border border-[var(--gb-border)] font-mono text-[11.5px] leading-5">
+                {!liveDiff || liveDiff.hunks.length === 0 ? (
+                  <div className="gb-text-muted py-12 text-center font-sans text-xs">
+                    No changes yet — edit the file in the Edit Code tab to see
+                    live Git diff hunks here.
+                  </div>
+                ) : (
+                  <div className="min-w-max">
+                    {liveDiff.hunks.map((hunk, hIdx) => (
+                      <div key={hIdx}>
+                        <div className="border-y border-blue-500/20 bg-blue-500/12 px-4 py-1 text-[11px] font-bold text-blue-400">
+                          {hunk.header}
+                        </div>
+                        {hunk.lines.map((line, lIdx) => {
+                          const rowBg =
+                            line.type === "add"
+                              ? "bg-emerald-500/15"
+                              : line.type === "del"
+                                ? "bg-rose-500/15"
+                                : "";
+                          const signColor =
+                            line.type === "add"
+                              ? "text-emerald-400"
+                              : line.type === "del"
+                                ? "text-rose-400"
+                                : "opacity-35";
+                          const sign =
+                            line.type === "add"
+                              ? "+"
+                              : line.type === "del"
+                                ? "-"
+                                : " ";
+                          return (
+                            <div
+                              key={lIdx}
+                              className={`flex items-stretch ${rowBg}`}
+                            >
+                              <span className="gb-code-gutter w-10 shrink-0 select-none px-1.5 text-right text-[10px]">
+                                {line.oldLine ?? ""}
+                              </span>
+                              <span className="gb-code-gutter w-10 shrink-0 select-none px-1.5 text-right text-[10px]">
+                                {line.newLine ?? ""}
+                              </span>
+                              <span
+                                className={`w-5 shrink-0 select-none text-center font-bold ${signColor}`}
+                              >
+                                {sign}
+                              </span>
+                              <span className="whitespace-pre pr-4">
+                                {line.text || " "}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {saveError && (
+              <div className="flex items-start gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-400">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{saveError}</span>
+              </div>
+            )}
+
+            <CommitMessageFields
+              titleLabel="Edit Commit Title"
+              title={commitTitle}
+              description={commitDesc}
+              titlePlaceholder={`chore: update ${file.path.split("/").pop() || file.path}`}
+              disabled={committing}
+              canGenerate={hasChanges}
+              onTitleChange={setCommitTitle}
+              onDescriptionChange={setCommitDesc}
+              onGenerate={handleGenerateAi}
             />
-          </div>
-        ) : file.binary ? (
-          <div className="gb-text-muted space-y-3 py-12 text-center text-xs">
-            <p>{file.content}</p>
-            <button
-              type="button"
-              onClick={onDownload}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-500"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Download File
-            </button>
-          </div>
-        ) : activeLines.length === 0 ? (
-          <div className="gb-text-muted py-8 text-center font-mono text-xs">
-            Empty file (0 bytes)
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={committing}
+                onClick={() => {
+                  setEditing(false);
+                  setDraftContent(file.content);
+                  setSaveError(null);
+                }}
+                className="gb-inset gb-text-secondary rounded-xl px-4 py-2.5 text-xs font-bold"
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                disabled={committing || !hasChanges}
+                onClick={() => void handleCommitEdit()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-md shadow-emerald-600/25 hover:bg-emerald-500 disabled:opacity-45"
+              >
+                {committing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
+                {committing ? "Committing..." : `Commit to ${branch}`}
+              </button>
+            </div>
           </div>
         ) : (
-          <table className="shiki w-full border-collapse font-mono text-[12.5px] leading-[1.65] sm:text-[13px]">
-            <tbody>
-              {activeLines.map((lineHtml, idx) => {
-                const edgePad = `${idx === 0 ? "pt-2.5" : "pt-0"} ${
-                  idx === activeLines.length - 1 ? "pb-2.5" : "pb-0"
-                }`;
-                return (
-                  <tr key={idx} className="gb-code-row">
-                    <td
-                      className={`gb-code-gutter w-11 select-none px-3 text-right align-top text-[11px] sm:w-14 ${edgePad}`}
-                    >
-                      {idx + 1}
-                    </td>
-                    <td
-                      className={`px-3.5 align-top sm:px-4 ${edgePad} ${
-                        wordWrap
-                          ? "whitespace-pre-wrap break-all"
-                          : "whitespace-pre"
-                      }`}
-                      dangerouslySetInnerHTML={{
-                        __html: lineHtml || "&#8203;",
-                      }}
-                    />
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          /* Code / Image Read-Only Content Body */
+          <div className="gb-code-view max-h-[75vh] overflow-auto">
+            {file.loading ? (
+              <div className="gb-text-muted flex items-center justify-center gap-2 py-12 text-xs">
+                <Loader2 className="h-4 w-4 animate-spin text-blue-400" />
+                Loading file...
+              </div>
+            ) : file.error ? (
+              <div className="py-10 text-center text-xs text-rose-400">
+                {file.error}
+              </div>
+            ) : file.imageUrl ? (
+              <div className="flex flex-col items-center justify-center gap-4 p-6">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={file.imageUrl}
+                  alt={file.path}
+                  className="max-h-[60vh] max-w-full rounded-xl border border-slate-800 object-contain"
+                />
+              </div>
+            ) : file.binary ? (
+              <div className="gb-text-muted space-y-3 py-12 text-center text-xs">
+                <p>{file.content}</p>
+                <button
+                  type="button"
+                  onClick={onDownload}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-500"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download File
+                </button>
+              </div>
+            ) : activeLines.length === 0 ? (
+              <div className="gb-text-muted py-8 text-center font-mono text-xs">
+                Empty file (0 bytes)
+              </div>
+            ) : (
+              <table className="shiki w-full border-collapse font-mono text-[12.5px] leading-[1.65] sm:text-[13px]">
+                <tbody>
+                  {activeLines.map((lineHtml, idx) => {
+                    const edgePad = `${idx === 0 ? "pt-2.5" : "pt-0"} ${
+                      idx === activeLines.length - 1 ? "pb-2.5" : "pb-0"
+                    }`;
+                    return (
+                      <tr key={idx} className="gb-code-row">
+                        <td
+                          className={`gb-code-gutter w-11 select-none px-3 text-right align-top text-[11px] sm:w-14 ${edgePad}`}
+                        >
+                          {idx + 1}
+                        </td>
+                        <td
+                          className={`px-3.5 align-top sm:px-4 ${edgePad} ${
+                            wordWrap
+                              ? "whitespace-pre-wrap break-all"
+                              : "whitespace-pre"
+                          }`}
+                          dangerouslySetInnerHTML={{
+                            __html: lineHtml || "&#8203;",
+                          }}
+                        />
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
         )}
       </div>
     </div>
