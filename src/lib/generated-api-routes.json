@@ -55,7 +55,7 @@
       "method": "GET",
       "path": "/api/endpoints",
       "service": "SSE GitBox",
-      "description": "Auto-discovered list of all SSE GitBox v3.8 API URLs and HTTP methods.",
+      "description": "Auto-discovered list of all SSE GitBox v3.9 API URLs and HTTP methods.",
       "protected": false
     },
     {

@@ -141,6 +141,7 @@ export function RepoFileManager({
   onOpenUpload,
   onDeletePathsRequest,
   onRepoMutated,
+  onViewFileHistory,
 }: {
   repoData: RepoTreeResponse;
   currentDir: string;
@@ -149,6 +150,7 @@ export function RepoFileManager({
   onOpenUpload?: () => void;
   onDeletePathsRequest?: (paths: string[]) => void;
   onRepoMutated?: () => void;
+  onViewFileHistory?: (filePath: string) => void;
 }) {
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
   const [newFileOpen, setNewFileOpen] = useState(false);
@@ -658,6 +660,7 @@ export function RepoFileManager({
         onDownload={() =>
           void downloadSingleFile(viewingFile.sha, viewingFile.path)
         }
+        onViewHistory={onViewFileHistory}
         onFileCommitted={(nextContent, newSha) => {
           setViewingFile((prev) =>
             prev

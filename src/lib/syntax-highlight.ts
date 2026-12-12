@@ -110,15 +110,29 @@ function normalizeCodeText(code: string): string {
   return code.replace(/\r\n/g, "\n").replace(/\n$/, "");
 }
 
+export function escapeHtmlText(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
 export function escapePlainCodeLines(code: string): string[] {
   const normalized = normalizeCodeText(code);
   if (normalized.length === 0) return [];
-  return normalized.split("\n").map((line) =>
-    line
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-  );
+  return normalized.split("\n").map(escapeHtmlText);
+}
+
+/**
+ * Preserves exact line count (including trailing newlines) for synchronized
+ * Shiki backdrop highlighting inside the live code editor.
+ */
+export function escapeEditorHtml(code: string): string {
+  const normalized = code.replace(/\r\n/g, "\n");
+  const escaped = escapeHtmlText(normalized);
+  return normalized.endsWith("\n") || normalized.length === 0
+    ? `${escaped} `
+    : escaped;
 }
 
 let highlighterPromise: Promise<Highlighter> | null = null;
@@ -221,6 +235,60 @@ export async function highlightCodeLines(
 
   return {
     linesHtml: escapePlainCodeLines(normalized),
+    languageLabel: detected.label,
+  };
+}
+
+/**
+ * Produces dual-theme Shiki HTML (Night Owl / One Light) preserving every newline
+ * so an overlaid transparent <textarea> stays pixel-aligned with syntax tokens.
+ */
+export async function highlightCodeForEditor(
+  code: string,
+  filePath: string
+): Promise<{ html: string; languageLabel: string }> {
+  const normalized = code.replace(/\r\n/g, "\n");
+  const detected = detectLanguageFromPath(filePath);
+
+  if (normalized.length === 0) {
+    return { html: " ", languageLabel: detected.label };
+  }
+
+  if (normalized.length > 200_000 || detected.lang === "text") {
+    return {
+      html: escapeEditorHtml(normalized),
+      languageLabel: detected.label,
+    };
+  }
+
+  try {
+    const highlighter = await getShikiHighlighter();
+    await ensureLanguageLoaded(highlighter, detected.lang);
+
+    const shikiHtml = highlighter.codeToHtml(normalized, {
+      lang: detected.lang,
+      themes: {
+        light: SHIKI_LIGHT_THEME,
+        dark: SHIKI_DARK_THEME,
+      },
+      defaultColor: "light",
+    });
+
+    const lines = extractShikiLines(shikiHtml);
+    if (lines.length > 0) {
+      // Join with real newlines so <pre> matches <textarea> line-for-line
+      const joined = lines.join("\n");
+      return {
+        html: normalized.endsWith("\n") ? `${joined}\n ` : joined,
+        languageLabel: detected.label,
+      };
+    }
+  } catch {
+    /* fallback cleanly to escaped plain text */
+  }
+
+  return {
+    html: escapeEditorHtml(normalized),
     languageLabel: detected.label,
   };
 }

@@ -1,23 +1,28 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Code2,
   Copy,
   Download,
   ExternalLink,
   FileDiff,
+  History,
   Loader2,
   Pencil,
   Save,
+  Search,
   WrapText,
   X,
 } from "lucide-react";
 import { CommitMessageFields } from "@/components/CommitMessageFields";
+import { ShikiCodeEditor } from "@/components/ShikiCodeEditor";
 import { SseFileIcon } from "@/components/SseFileIcons";
 import { useThemeMode } from "@/components/ThemeProvider";
 import type { CommitStyle } from "@/lib/ai-commit";
@@ -65,6 +70,7 @@ export function CodeViewerPanel({
   downloading,
   onBack,
   onDownload,
+  onViewHistory,
   onFileCommitted,
 }: {
   file: ViewingFileState;
@@ -75,16 +81,25 @@ export function CodeViewerPanel({
   downloading: boolean;
   onBack: () => void;
   onDownload: () => void;
+  onViewHistory?: (filePath: string) => void;
   onFileCommitted?: (nextContent: string, newSha: string) => void;
 }) {
   const { mode } = useThemeMode();
   const [wordWrap, setWordWrap] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  // Read-only quick search inside file
+  const [readSearchOpen, setReadSearchOpen] = useState(false);
+  const [readSearchQuery, setReadSearchQuery] = useState("");
+  const [readMatchCursor, setReadMatchCursor] = useState(0);
+  const lineRefs = useRef<Map<number, HTMLTableRowElement>>(new Map());
+
   // Inline Editor state
   const [editing, setEditing] = useState(false);
   const [editorTab, setEditorTab] = useState<"edit" | "diff">("edit");
   const [draftContent, setDraftContent] = useState(file.content);
+  const [diffWrap, setDiffWrap] = useState(false);
+  const [draftLinesHtml, setDraftLinesHtml] = useState<string[]>([]);
   const [commitTitle, setCommitTitle] = useState("");
   const [commitDesc, setCommitDesc] = useState("");
   const [committing, setCommitting] = useState(false);
@@ -105,6 +120,8 @@ export function CodeViewerPanel({
     setCommitTitle("");
     setCommitDesc("");
     setSaveError(null);
+    setReadSearchOpen(false);
+    setReadSearchQuery("");
   }, [file.path, file.sha, file.content]);
 
   const liveDiff = useMemo(() => {
@@ -118,12 +135,56 @@ export function CodeViewerPanel({
     });
   }, [editing, file.path, file.content, draftContent]);
 
+  // Highlight draft lines with Shiki when user opens Preview Diff tab
+  useEffect(() => {
+    if (!editing || editorTab !== "diff") return;
+    let cancelled = false;
+    void highlightCodeLines(draftContent, file.path).then((res) => {
+      if (!cancelled) setDraftLinesHtml(res.linesHtml);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [editing, editorTab, draftContent, file.path]);
+
   const hasChanges = editing && draftContent !== file.content;
 
   const fallbackLines = useMemo(() => {
     if (!canHighlight) return [] as string[];
     return escapePlainCodeLines(file.content);
   }, [canHighlight, file.content]);
+
+  const plainLines = useMemo(() => {
+    if (!canHighlight) return [] as string[];
+    return file.content.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
+  }, [canHighlight, file.content]);
+
+  const readMatchedLineIndices = useMemo(() => {
+    const q = readSearchQuery.trim().toLowerCase();
+    if (!readSearchOpen || !q) return [] as number[];
+    const hits: number[] = [];
+    for (let i = 0; i < plainLines.length; i++) {
+      if (plainLines[i].toLowerCase().includes(q)) hits.push(i);
+    }
+    return hits;
+  }, [readSearchOpen, readSearchQuery, plainLines]);
+
+  const readMatchedSet = useMemo(
+    () => new Set(readMatchedLineIndices),
+    [readMatchedLineIndices]
+  );
+
+  function jumpReadMatch(nextIdx: number) {
+    if (readMatchedLineIndices.length === 0) return;
+    const wrapped =
+      ((nextIdx % readMatchedLineIndices.length) +
+        readMatchedLineIndices.length) %
+      readMatchedLineIndices.length;
+    setReadMatchCursor(wrapped);
+    const lineNum = readMatchedLineIndices[wrapped];
+    const row = lineRefs.current.get(lineNum);
+    row?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
 
   const detectedLabel = useMemo(
     () => (canHighlight ? detectLanguageFromPath(file.path).label : ""),
@@ -140,7 +201,7 @@ export function CodeViewerPanel({
   const fileKey = `${file.sha}:${file.path}:${file.content.length}`;
 
   useEffect(() => {
-    if (!canHighlight || editing) {
+    if (!canHighlight) {
       return;
     }
 
@@ -163,7 +224,7 @@ export function CodeViewerPanel({
     return () => {
       cancelled = true;
     };
-  }, [canHighlight, editing, file.content, file.path, fileKey]);
+  }, [canHighlight, file.content, file.path, fileKey]);
 
   const activeLines =
     shikiResult && shikiResult.key === fileKey
@@ -337,8 +398,9 @@ export function CodeViewerPanel({
       )}
 
       <div className="gb-card overflow-hidden rounded-2xl shadow-2xl">
-        {/* Top Editor Header Bar */}
-        <div className="gb-divider flex flex-col gap-2.5 border-b px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+        {/* Top Editor Header Bar — Clean Mobile Layout (Fixes 55307.jpg Download clipping!) */}
+        <div className="gb-divider flex flex-col gap-2.5 border-b px-3 py-3 lg:flex-row lg:items-center lg:justify-between lg:px-4">
+          {/* Row 1: Back + File Icon + Path + Metadata underneath on ALL screens */}
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <button
               type="button"
@@ -366,19 +428,19 @@ export function CodeViewerPanel({
                 )}
                 {editing && (
                   <span className="shrink-0 rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-400">
-                    Editing
+                    Shiki Edit
                   </span>
                 )}
               </div>
 
-              <div className="gb-text-muted mt-0.5 hidden items-center gap-1.5 whitespace-nowrap font-mono text-[10px] sm:flex">
+              <div className="gb-text-muted mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
                 <span>{formatBytes(file.size)}</span>
                 {lineCount > 0 && (
                   <>
                     <span>·</span>
                     <span>{lineCount} lines</span>
-                    <span>·</span>
-                    <span>
+                    <span className="hidden sm:inline">·</span>
+                    <span className="hidden sm:inline">
                       {highlighting ? "Highlighting..." : activeThemeName}
                     </span>
                   </>
@@ -387,19 +449,9 @@ export function CodeViewerPanel({
             </div>
           </div>
 
-          {/* Right Controls */}
-          <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-end">
-            <div className="gb-text-muted flex items-center gap-1.5 whitespace-nowrap font-mono text-[10px] sm:hidden">
-              <span>{formatBytes(file.size)}</span>
-              {lineCount > 0 && (
-                <>
-                  <span>·</span>
-                  <span>{lineCount}L</span>
-                </>
-              )}
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1.5">
+          {/* Row 2 on Mobile / Right Side on Desktop — Full Width Action Row (Zero Clipping) */}
+          <div className="flex flex-wrap items-center justify-between gap-1.5 lg:shrink-0 lg:justify-end">
+            <div className="flex flex-wrap items-center gap-1.5">
               {canEdit && !editing && (
                 <button
                   type="button"
@@ -407,9 +459,10 @@ export function CodeViewerPanel({
                     setDraftContent(file.content);
                     setEditorTab("edit");
                     setSaveError(null);
+                    setReadSearchOpen(false);
                     setEditing(true);
                   }}
-                  title="Edit file inline"
+                  title="Edit file with Shiki editor"
                   className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-emerald-500/45 bg-emerald-500/15 px-2.5 text-xs font-extrabold text-emerald-400 transition hover:bg-emerald-600 hover:text-white"
                 >
                   <Pencil className="h-3.5 w-3.5" />
@@ -434,18 +487,46 @@ export function CodeViewerPanel({
               )}
 
               {canHighlight && !editing && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setReadSearchOpen((v) => !v)}
+                    title="Find in file"
+                    className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold transition ${
+                      readSearchOpen
+                        ? "border-blue-500 bg-blue-500/15 text-blue-400"
+                        : "gb-inset gb-text-secondary hover:border-blue-500/60"
+                    }`}
+                  >
+                    <Search className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Find</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setWordWrap((v) => !v)}
+                    title={wordWrap ? "Disable line wrap" : "Wrap long lines"}
+                    className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold transition ${
+                      wordWrap
+                        ? "border-blue-500 bg-blue-500/15 text-blue-400"
+                        : "gb-inset gb-text-secondary hover:border-blue-500/60"
+                    }`}
+                  >
+                    <WrapText className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Wrap</span>
+                  </button>
+                </>
+              )}
+
+              {onViewHistory && !editing && (
                 <button
                   type="button"
-                  onClick={() => setWordWrap((v) => !v)}
-                  title={wordWrap ? "Disable line wrap" : "Wrap long lines"}
-                  className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold transition ${
-                    wordWrap
-                      ? "border-blue-500 bg-blue-500/15 text-blue-400"
-                      : "gb-inset gb-text-secondary hover:border-blue-500/60"
-                  }`}
+                  onClick={() => onViewHistory(file.path)}
+                  title="View commit history for this file"
+                  className="gb-inset gb-text-secondary inline-flex h-8 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold transition hover:border-blue-500/60 hover:text-blue-400"
                 >
-                  <WrapText className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Wrap</span>
+                  <History className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">History</span>
                 </button>
               )}
 
@@ -454,7 +535,7 @@ export function CodeViewerPanel({
                   type="button"
                   onClick={() => void handleCopy()}
                   title="Copy code"
-                  className="gb-inset gb-text-secondary inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition hover:border-blue-500/60"
+                  className="gb-inset gb-text-secondary inline-flex h-8 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold transition hover:border-blue-500/60"
                 >
                   {copied ? (
                     <>
@@ -479,29 +560,94 @@ export function CodeViewerPanel({
               >
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
-
-              {!editing && (
-                <button
-                  type="button"
-                  disabled={downloading}
-                  onClick={onDownload}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50 sm:px-3.5"
-                >
-                  {downloading ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Download className="h-3.5 w-3.5" />
-                  )}
-                  <span>Download</span>
-                </button>
-              )}
             </div>
+
+            {!editing && (
+              <button
+                type="button"
+                disabled={downloading}
+                onClick={onDownload}
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50"
+              >
+                {downloading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                <span>Download</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* INLINE EDIT MODE WITH LIVE DIFF PREVIEW + AI COMMIT */}
+        {/* Read-only Quick Find Bar */}
+        {readSearchOpen && !editing && canHighlight && (
+          <div className="gb-divider flex flex-wrap items-center justify-between gap-2 border-b bg-[var(--gb-bg-subtle)] px-3.5 py-2 text-xs">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <Search className="gb-text-muted h-3.5 w-3.5 shrink-0" />
+              <input
+                value={readSearchQuery}
+                onChange={(e) => {
+                  setReadSearchQuery(e.target.value);
+                  setReadMatchCursor(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    jumpReadMatch(
+                      e.shiftKey ? readMatchCursor - 1 : readMatchCursor + 1
+                    );
+                  }
+                }}
+                placeholder="Search lines in this file..."
+                className="gb-input w-full max-w-xs rounded-lg px-2.5 py-1 font-mono text-xs"
+              />
+              <span className="gb-text-muted shrink-0 font-mono text-[10px]">
+                {readMatchedLineIndices.length > 0
+                  ? `${Math.min(
+                      readMatchCursor + 1,
+                      readMatchedLineIndices.length
+                    )}/${readMatchedLineIndices.length} lines`
+                  : readSearchQuery.trim()
+                    ? "0 matches"
+                    : ""}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={readMatchedLineIndices.length === 0}
+                onClick={() => jumpReadMatch(readMatchCursor - 1)}
+                className="gb-inset gb-text-secondary rounded-lg p-1 hover:text-blue-400 disabled:opacity-35"
+              >
+                <ChevronUp className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={readMatchedLineIndices.length === 0}
+                onClick={() => jumpReadMatch(readMatchCursor + 1)}
+                className="gb-inset gb-text-secondary rounded-lg p-1 hover:text-blue-400 disabled:opacity-35"
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setReadSearchOpen(false);
+                  setReadSearchQuery("");
+                }}
+                className="gb-text-muted rounded-lg p-1 hover:text-rose-400"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* INLINE SHIKI EDIT MODE WITH LIVE DIFF PREVIEW + AI COMMIT */}
         {editing ? (
-          <div className="space-y-4 p-4">
+          <div className="space-y-4 p-3.5 sm:p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="gb-inset inline-flex rounded-xl p-0.5 text-xs font-bold">
                 <button
@@ -527,42 +673,59 @@ export function CodeViewerPanel({
                 >
                   <FileDiff className="h-3.5 w-3.5" />
                   Preview Diff
-                  {liveDiff && (liveDiff.additions > 0 || liveDiff.deletions > 0) && (
-                    <span className="ml-1 font-mono text-[10px]">
-                      <span className="text-emerald-300">
-                        +{liveDiff.additions}
-                      </span>{" "}
-                      <span className="text-rose-300">
-                        -{liveDiff.deletions}
+                  {liveDiff &&
+                    (liveDiff.additions > 0 || liveDiff.deletions > 0) && (
+                      <span className="ml-1 font-mono text-[10px]">
+                        <span className="text-emerald-300">
+                          +{liveDiff.additions}
+                        </span>{" "}
+                        <span className="text-rose-300">
+                          -{liveDiff.deletions}
+                        </span>
                       </span>
-                    </span>
-                  )}
+                    )}
                 </button>
               </div>
 
-              <span className="gb-text-muted font-mono text-[11px]">
-                Branch: <strong className="gb-text-primary">{branch}</strong>
-              </span>
+              <div className="flex items-center gap-2">
+                {editorTab === "diff" && (
+                  <button
+                    type="button"
+                    onClick={() => setDiffWrap((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold ${
+                      diffWrap
+                        ? "border-blue-500 bg-blue-500/15 text-blue-400"
+                        : "gb-inset gb-text-muted"
+                    }`}
+                  >
+                    <WrapText className="h-3 w-3" />
+                    Wrap
+                  </button>
+                )}
+                <span className="gb-text-muted font-mono text-[11px]">
+                  Branch: <strong className="gb-text-primary">{branch}</strong>
+                </span>
+              </div>
             </div>
 
             {editorTab === "edit" ? (
-              <textarea
-                rows={18}
+              <ShikiCodeEditor
                 value={draftContent}
+                originalValue={file.content}
+                filePath={file.path}
                 disabled={committing}
-                onChange={(e) => setDraftContent(e.target.value)}
-                spellCheck={false}
-                className="gb-code-view w-full rounded-2xl border border-[var(--gb-border)] p-4 font-mono text-xs leading-6 focus:border-blue-500 focus:outline-none sm:text-[13px]"
+                minHeight={390}
+                onChange={setDraftContent}
               />
             ) : (
               <div className="gb-code-view max-h-[55vh] overflow-auto rounded-2xl border border-[var(--gb-border)] font-mono text-[11.5px] leading-5">
                 {!liveDiff || liveDiff.hunks.length === 0 ? (
                   <div className="gb-text-muted py-12 text-center font-sans text-xs">
                     No changes yet — edit the file in the Edit Code tab to see
-                    live Git diff hunks here.
+                    live Shiki Git diff hunks here.
                   </div>
                 ) : (
-                  <div className="min-w-max">
+                  <div className={diffWrap ? "w-full" : "min-w-max"}>
                     {liveDiff.hunks.map((hunk, hIdx) => (
                       <div key={hIdx}>
                         <div className="border-y border-blue-500/20 bg-blue-500/12 px-4 py-1 text-[11px] font-bold text-blue-400">
@@ -587,6 +750,13 @@ export function CodeViewerPanel({
                               : line.type === "del"
                                 ? "-"
                                 : " ";
+                          const htmlLine =
+                            line.type === "del" && line.oldLine
+                              ? activeLines[line.oldLine - 1]
+                              : line.newLine
+                                ? draftLinesHtml[line.newLine - 1]
+                                : undefined;
+
                           return (
                             <div
                               key={lIdx}
@@ -603,9 +773,28 @@ export function CodeViewerPanel({
                               >
                                 {sign}
                               </span>
-                              <span className="whitespace-pre pr-4">
-                                {line.text || " "}
-                              </span>
+                              {htmlLine !== undefined ? (
+                                <span
+                                  className={`shiki pr-4 ${
+                                    diffWrap
+                                      ? "min-w-0 flex-1 whitespace-pre-wrap break-all"
+                                      : "whitespace-pre"
+                                  }`}
+                                  dangerouslySetInnerHTML={{
+                                    __html: htmlLine || "&#8203;",
+                                  }}
+                                />
+                              ) : (
+                                <span
+                                  className={`pr-4 ${
+                                    diffWrap
+                                      ? "min-w-0 flex-1 whitespace-pre-wrap break-all"
+                                      : "whitespace-pre"
+                                  }`}
+                                >
+                                  {line.text || " "}
+                                </span>
+                              )}
                             </div>
                           );
                         })}
@@ -707,8 +896,24 @@ export function CodeViewerPanel({
                     const edgePad = `${idx === 0 ? "pt-2.5" : "pt-0"} ${
                       idx === activeLines.length - 1 ? "pb-2.5" : "pb-0"
                     }`;
+                    const isMatched = readMatchedSet.has(idx);
+                    const isActiveMatched =
+                      readMatchedLineIndices[readMatchCursor] === idx;
                     return (
-                      <tr key={idx} className="gb-code-row">
+                      <tr
+                        key={idx}
+                        ref={(el) => {
+                          if (el) lineRefs.current.set(idx, el);
+                          else lineRefs.current.delete(idx);
+                        }}
+                        className={`gb-code-row ${
+                          isActiveMatched
+                            ? "bg-amber-500/25"
+                            : isMatched
+                              ? "bg-amber-500/12"
+                              : ""
+                        }`}
+                      >
                         <td
                           className={`gb-code-gutter w-11 select-none px-3 text-right align-top text-[11px] sm:w-14 ${edgePad}`}
                         >

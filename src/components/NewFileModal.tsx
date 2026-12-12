@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { CommitMessageFields } from "@/components/CommitMessageFields";
+import { ShikiCodeEditor } from "@/components/ShikiCodeEditor";
 import type { CommitStyle } from "@/lib/ai-commit";
 import { combineCommitMessage } from "@/lib/commit-context";
 
@@ -236,16 +237,16 @@ export function NewFileModal({
           </div>
 
           <div>
-            <label className="gb-text-secondary mb-1 block text-xs font-bold">
-              File Content
+            <label className="gb-text-secondary mb-1.5 block text-xs font-bold">
+              File Content (Live Shiki Syntax Highlighting)
             </label>
-            <textarea
-              rows={10}
+            <ShikiCodeEditor
               value={content}
-              onChange={(e) => setContent(e.target.value)}
+              filePath={cleanPath || "file.ts"}
+              disabled={saving}
+              minHeight={270}
               placeholder="Write your code, JSON, or Markdown here..."
-              spellCheck={false}
-              className="gb-code-view w-full rounded-2xl border border-[var(--gb-border)] p-3.5 font-mono text-xs leading-5 focus:border-blue-500 focus:outline-none"
+              onChange={setContent}
             />
           </div>
 

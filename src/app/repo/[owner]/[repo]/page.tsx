@@ -47,6 +47,7 @@ function RepoWorkspaceInner() {
     "files" | "commits" | "upload" | "delete"
   >("files");
   const [pendingDeletePaths, setPendingDeletePaths] = useState<string[]>([]);
+  const [commitHistoryPath, setCommitHistoryPath] = useState<string>("");
   const loadedTreeKeyRef = useRef<string>("");
 
   const loadTree = useCallback(
@@ -274,7 +275,10 @@ function RepoWorkspaceInner() {
 
               <button
                 type="button"
-                onClick={() => setActiveTab("commits")}
+                onClick={() => {
+                  setCommitHistoryPath(currentDir);
+                  setActiveTab("commits");
+                }}
                 className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                   activeTab === "commits"
                     ? "bg-blue-500/15 text-blue-400 ring-1 ring-inset ring-blue-500/35"
@@ -372,16 +376,20 @@ function RepoWorkspaceInner() {
                     : undefined
                 }
                 onRepoMutated={() => void loadTree(repoData.branch, currentDir)}
+                onViewFileHistory={(filePath) => {
+                  setCommitHistoryPath(filePath);
+                  setActiveTab("commits");
+                }}
               />
             )}
 
             {activeTab === "commits" && (
               <CommitHistoryPanel
-                key={`commits-${repoData.owner}/${repoData.repo}@${repoData.branch}`}
+                key={`commits-${repoData.owner}/${repoData.repo}@${repoData.branch}@${commitHistoryPath}`}
                 owner={repoData.owner}
                 repo={repoData.repo}
                 branch={repoData.branch}
-                initialPathFilter={currentDir}
+                initialPathFilter={commitHistoryPath}
               />
             )}
 

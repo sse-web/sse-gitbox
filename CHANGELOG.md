@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.9.0] - 2026-12-12
+
+### Added
+- **Live Shiki Code Editor (`src/components/ShikiCodeEditor.tsx`, `src/lib/syntax-highlight.ts`):**
+  - Replaced plain edit textareas in both **CodeViewerPanel** (inline Edit mode) and **NewFileModal** with a synchronized Shiki dual-theme live editor (`Night Owl` dark / `One Light` light) featuring pixel-matched line-number gutters, active line indicator, and a VS Code-style `Ln, Col` status bar.
+  - Added mobile-friendly editor toolbar controls: **Undo / Redo**, **Tab / Shift+Tab** indentation + **Enter** auto-indent, **Find & Replace** (`Ctrl+F`, case-sensitive toggle, Replace 1 / Replace All), **Word Wrap**, **1-Click Format JSON** with syntax error reporting, **Reset to Original**, and **Fullscreen Expand**.
+- **Shiki-Highlighted Diffs, Quick File Search & File History Jump:**
+  - Added Shiki syntax highlighting, **Word Wrap**, and **Copy Patch** to `FileDiffModal` and `CodeViewerPanel`'s live Preview Diff tab, plus **Word Wrap** to `CommitHistoryPanel`.
+  - Added **Find in File** line search and a **History** button in `CodeViewerPanel` that opens the **Commits** tab pre-filtered to the active file path.
+
+### Fixed
+- **Mobile Diff Modal Header (`FileDiffModal.tsx`):** Fixed the squeezed single-row header on narrow phones where the filename, `MODIFIED` badge, and file size wrapped into a narrow column; switched to a clean 2-row responsive header.
+- **Mobile Code Viewer Action Bar (`CodeViewerPanel.tsx`):** Fixed the **Download** button clipping off the right card edge on narrow phones by placing file size & line count neatly beneath the filename and giving the action buttons full row width.
+- Updated `package.json`, `package-lock.json`, `/api/endpoints`, `/api/health`, `/api/launcher-apps`, `README.md`, `.env.example`, `generated-api-routes.json`, and `User-Agent` to `3.9.0`.
+
+---
+
 ## [3.8.0] - 2026-12-12
 
 ### Added

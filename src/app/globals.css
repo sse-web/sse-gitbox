@@ -150,6 +150,57 @@ html.dark .gb-code-view .shiki span {
   text-decoration: var(--shiki-dark-text-decoration) !important;
 }
 
+/* Synchronized Shiki Live Code Editor Layer (Pixel-Matched Metrics) */
+.gb-editor-surface {
+  --gb-editor-font: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --gb-editor-size: 13px;
+  --gb-editor-lh: 21px;
+  --gb-editor-pad-y: 12px;
+  --gb-editor-pad-x: 14px;
+  --gb-editor-caret: #7fdbca;
+}
+
+html.light .gb-editor-surface {
+  --gb-editor-caret: #2563eb;
+}
+
+.gb-editor-layer {
+  font-family: var(--gb-editor-font);
+  font-size: var(--gb-editor-size);
+  line-height: var(--gb-editor-lh);
+  padding: var(--gb-editor-pad-y) var(--gb-editor-pad-x);
+  tab-size: 2;
+  -moz-tab-size: 2;
+  letter-spacing: 0;
+  word-spacing: 0;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+  border: 0;
+  margin: 0;
+  box-sizing: border-box;
+}
+
+.gb-editor-textarea {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background: transparent;
+  caret-color: var(--gb-editor-caret);
+  resize: none;
+  outline: none;
+}
+
+.gb-editor-textarea::selection {
+  background: rgba(59, 130, 246, 0.34);
+}
+
+.gb-editor-gutter {
+  font-family: var(--gb-editor-font);
+  font-size: 11px;
+  line-height: var(--gb-editor-lh);
+  padding-top: var(--gb-editor-pad-y);
+  padding-bottom: var(--gb-editor-pad-y);
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

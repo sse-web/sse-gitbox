@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  WrapText,
   X,
 } from "lucide-react";
 import { SseFileIcon } from "@/components/SseFileIcons";
@@ -67,14 +68,23 @@ function statusPill(status: string) {
   }
 }
 
-function PatchViewer({ patch }: { patch: string }) {
+function PatchViewer({
+  patch,
+  wordWrap = false,
+}: {
+  patch: string;
+  wordWrap?: boolean;
+}) {
   const rawLines = patch.replace(/\r\n/g, "\n").split("\n");
   let oldNum = 0;
   let newNum = 0;
+  const textWrapClass = wordWrap
+    ? "min-w-0 flex-1 whitespace-pre-wrap break-all pr-4"
+    : "whitespace-pre pr-4";
 
   return (
     <div className="gb-code-view max-h-[55vh] overflow-auto font-mono text-[11.5px] leading-5">
-      <div className="min-w-max">
+      <div className={wordWrap ? "w-full" : "min-w-max"}>
         {rawLines.map((line, idx) => {
           const hunkMatch = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
           if (hunkMatch) {
@@ -101,7 +111,7 @@ function PatchViewer({ patch }: { patch: string }) {
                 <span className="w-5 shrink-0 select-none text-center font-bold text-emerald-400">
                   +
                 </span>
-                <span className="whitespace-pre pr-4">
+                <span className={textWrapClass}>
                   {line.slice(1) || " "}
                 </span>
               </div>
@@ -119,7 +129,7 @@ function PatchViewer({ patch }: { patch: string }) {
                 <span className="w-5 shrink-0 select-none text-center font-bold text-rose-400">
                   -
                 </span>
-                <span className="whitespace-pre pr-4">
+                <span className={textWrapClass}>
                   {line.slice(1) || " "}
                 </span>
               </div>
@@ -139,7 +149,7 @@ function PatchViewer({ patch }: { patch: string }) {
               <span className="w-5 shrink-0 select-none text-center opacity-35">
                 {" "}
               </span>
-              <span className="whitespace-pre pr-4">
+              <span className={textWrapClass}>
                 {line.startsWith(" ") ? line.slice(1) || " " : line || " "}
               </span>
             </div>
@@ -178,6 +188,7 @@ export function CommitHistoryPanel({
     {}
   );
   const [copiedSha, setCopiedSha] = useState<string | null>(null);
+  const [diffWrap, setDiffWrap] = useState(false);
 
   const loadCommits = useCallback(
     async (nextPage: number, append: boolean, pathVal: string) => {
@@ -279,7 +290,19 @@ export function CommitHistoryPanel({
           </button>
 
           {detail && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDiffWrap((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
+                  diffWrap
+                    ? "border-blue-500 bg-blue-500/15 text-blue-400"
+                    : "gb-inset gb-text-secondary hover:border-blue-500"
+                }`}
+              >
+                <WrapText className="h-3.5 w-3.5" />
+                <span>Wrap</span>
+              </button>
               <button
                 type="button"
                 onClick={() => void copySha(detail.sha)}
@@ -425,7 +448,7 @@ export function CommitHistoryPanel({
 
                     {!isCollapsed &&
                       (f.patch ? (
-                        <PatchViewer patch={f.patch} />
+                        <PatchViewer patch={f.patch} wordWrap={diffWrap} />
                       ) : (
                         <div className="gb-text-muted px-4 py-6 text-center text-xs">
                           Binary file or diff too large to display inline.
