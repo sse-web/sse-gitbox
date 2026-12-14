@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.12.0] - 2026-12-14
+
+### Fixed
+- **Strict Sequential Step Locking (`src/components/UploadWizard.tsx`, `src/components/DeleteWizard.tsx`):**
+  - Locked future steps in the top stepper progress bar with a lock icon (`disabled`) until the previous step is completed and required fields (branch name, staged files, commit title) are filled.
+- **Inline Below-Button Upload Progress & Status (`src/components/UploadWizard.tsx`, `src/components/DeleteWizard.tsx`):**
+  - Moved the upload progress bar, error alerts, and Direct Upload success card from the top of the form to immediately below each step's action buttons so mobile users see progress and feedback right where they tap without scrolling back to the top.
+- **Release Version Selector (`src/lib/ai-release-pr.ts`, `src/app/api/github/releases/route.ts`, `src/components/ReleasePanel.tsx`, `src/lib/types.ts`):**
+  - Added detection for unreleased `package.json` versions (e.g. showing **Current: `v1.1.0` (Unreleased)** by default instead of skipping ahead to `v1.2.0`), alongside **Patch**, **Minor**, and **Major** quick-select options.
+  - Locked the Release Tag field against manual editing so releases strictly use the selected Current / Patch / Minor / Major version.
+
+### Changed
+- Updated `package.json`, `package-lock.json`, `/api/endpoints`, `/api/health`, `/api/launcher-apps`, `README.md`, and `User-Agent` to `3.12.0`.
+
+---
+
 ## [3.11.0] - 2026-12-14
 
 ### Added

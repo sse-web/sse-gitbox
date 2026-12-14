@@ -39,28 +39,71 @@ export function compareSemVer(a: string, b: string): number {
 export function suggestNextVersions(params: {
   latestTag: string | null;
   packageVersion: string | null;
-}): { patch: string; minor: string; major: string; baseVersion: string | null } {
-  const candidates = [params.latestTag, params.packageVersion].filter(
-    (v): v is string => Boolean(v && parseSemVer(v))
+  existingTags?: string[];
+}): {
+  current: string;
+  currentReleased: boolean;
+  defaultTag: string;
+  patch: string;
+  minor: string;
+  major: string;
+  baseVersion: string | null;
+} {
+  const pkgParsed = parseSemVer(params.packageVersion);
+  const tagParsed = parseSemVer(params.latestTag);
+  const prefix =
+    params.latestTag?.trim().startsWith("v") || !params.latestTag ? "v" : "";
+
+  const normalizedExisting = new Set<string>(
+    [params.latestTag || "", ...(params.existingTags || [])]
+      .map((t) => {
+        const p = parseSemVer(t);
+        return p ? `${p.major}.${p.minor}.${p.patch}` : "";
+      })
+      .filter(Boolean)
   );
-  if (candidates.length === 0) {
+
+  if (!pkgParsed && !tagParsed) {
     return {
-      patch: "v0.1.0",
-      minor: "v0.1.0",
-      major: "v1.0.0",
-      baseVersion: null,
+      current: "v1.0.0",
+      currentReleased: false,
+      defaultTag: "v1.0.0",
+      patch: "v1.0.1",
+      minor: "v1.1.0",
+      major: "v2.0.0",
+      baseVersion: "1.0.0",
     };
   }
 
-  candidates.sort((a, b) => compareSemVer(b, a));
-  const top = parseSemVer(candidates[0])!;
-  const prefix = params.latestTag?.trim().startsWith("v") || !params.latestTag ? "v" : "";
+  // Pick the highest version between package.json and latest GitHub tag as the current version
+  let top = pkgParsed || tagParsed!;
+  if (pkgParsed && tagParsed) {
+    const cmp = compareSemVer(
+      `${pkgParsed.major}.${pkgParsed.minor}.${pkgParsed.patch}`,
+      `${tagParsed.major}.${tagParsed.minor}.${tagParsed.patch}`
+    );
+    top = cmp >= 0 ? pkgParsed : tagParsed;
+  }
+
+  const bareCurrent = `${top.major}.${top.minor}.${top.patch}`;
+  const current = `${prefix}${bareCurrent}`;
+  const currentReleased = normalizedExisting.has(bareCurrent);
+  const patch = `${prefix}${top.major}.${top.minor}.${top.patch + 1}`;
+  const minor = `${prefix}${top.major}.${top.minor + 1}.0`;
+  const major = `${prefix}${top.major + 1}.0.0`;
+
+  // If the current package.json version (e.g. 1.1.0) hasn't been released on GitHub yet,
+  // default to releasing Current (v1.1.0) instead of skipping to v1.2.0!
+  const defaultTag = !currentReleased ? current : patch;
 
   return {
-    patch: `${prefix}${top.major}.${top.minor}.${top.patch + 1}`,
-    minor: `${prefix}${top.major}.${top.minor + 1}.0`,
-    major: `${prefix}${top.major + 1}.0.0`,
-    baseVersion: `${top.major}.${top.minor}.${top.patch}`,
+    current,
+    currentReleased,
+    defaultTag,
+    patch,
+    minor,
+    major,
+    baseVersion: bareCurrent,
   };
 }
 

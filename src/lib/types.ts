@@ -267,6 +267,9 @@ export interface ReleaseContextResponse {
   totalAdditions: number;
   totalDeletions: number;
   suggestedTags: {
+    current: string;
+    currentReleased: boolean;
+    defaultTag: string;
     patch: string;
     minor: string;
     major: string;

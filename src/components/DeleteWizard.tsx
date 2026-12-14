@@ -12,6 +12,7 @@ import {
   GitBranch,
   GitPullRequest,
   Loader2,
+  Lock,
   Search,
   Trash2,
 } from "lucide-react";
@@ -259,25 +260,49 @@ export function DeleteWizard({
       )}?expand=1`
     : "";
 
+  const step1Valid = deleteScope === "wipe" || selectedPaths.size > 0;
+  const step2Valid =
+    step1Valid &&
+    (branchStrategy === "current" || customBranchName.trim().length > 0);
+  const maxUnlockedStep: 1 | 2 | 3 = !step1Valid ? 1 : !step2Valid ? 2 : 3;
+
+  const inlineErrorBlock = error ? (
+    <div className="mt-3 flex items-start gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-400">
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+      <span>{error}</span>
+    </div>
+  ) : null;
+
   return (
     <div className="mx-auto max-w-4xl space-y-5">
-      {/* Stepper Header */}
+      {/* Stepper Header (strictly locked until previous steps are completed) */}
       <div className="gb-card rounded-2xl p-3 sm:p-4">
         <div className="grid grid-cols-3 gap-2">
           {steps.map((s) => {
             const isActive = step === s.num;
             const isDone = step > s.num || Boolean(result);
+            const isLocked = s.num > maxUnlockedStep;
             return (
               <button
                 key={s.num}
                 type="button"
-                onClick={() => setStep(s.num)}
+                disabled={isLocked || busy}
+                title={
+                  isLocked
+                    ? `Complete Step ${s.num - 1} first`
+                    : `Go to Step ${s.num}: ${s.title}`
+                }
+                onClick={() => {
+                  if (!isLocked && !busy) setStep(s.num);
+                }}
                 className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition ${
                   isActive
                     ? "border-rose-500 bg-rose-500/12"
                     : isDone
-                      ? "border-emerald-500/40 bg-emerald-500/10"
-                      : "gb-inset opacity-75 hover:opacity-100"
+                      ? "cursor-pointer border-emerald-500/40 bg-emerald-500/10"
+                      : isLocked
+                        ? "gb-inset cursor-not-allowed opacity-45"
+                        : "gb-inset cursor-pointer opacity-85 hover:opacity-100"
                 }`}
               >
                 <span
@@ -289,7 +314,13 @@ export function DeleteWizard({
                         : "bg-slate-700 text-slate-300"
                   }`}
                 >
-                  {isDone ? <Check className="h-3.5 w-3.5" /> : s.num}
+                  {isDone ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : isLocked ? (
+                    <Lock className="h-3 w-3" />
+                  ) : (
+                    s.num
+                  )}
                 </span>
                 <div className="min-w-0">
                   <div className="gb-text-muted text-[9px] font-bold uppercase">
@@ -304,13 +335,6 @@ export function DeleteWizard({
           })}
         </div>
       </div>
-
-      {error && (
-        <div className="flex items-start gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-400">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
 
       {/* STEP 1: Choose Files or Wipe Folder */}
       {step === 1 && (
@@ -519,13 +543,15 @@ export function DeleteWizard({
 
             <button
               type="button"
+              disabled={!step2Valid}
               onClick={() => setStep(3)}
-              className="inline-flex items-center gap-2 rounded-2xl bg-blue-600 px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-blue-600/25 hover:bg-blue-500"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-blue-600 px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-blue-600/25 hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Next: Review &amp; Confirm
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>
+          {inlineErrorBlock}
         </section>
       )}
 
@@ -638,9 +664,9 @@ export function DeleteWizard({
 
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || !commitMessage.trim()}
                   onClick={() => void executeDelete()}
-                  className="inline-flex items-center gap-2 rounded-2xl bg-rose-600 px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-rose-600/25 hover:bg-rose-500 disabled:opacity-50"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-rose-600 px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-rose-600/25 hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {busy ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -650,6 +676,15 @@ export function DeleteWizard({
                   Confirm &amp; Push Delete Commit
                 </button>
               </div>
+
+              {busy && (
+                <div className="gb-inset flex items-center gap-2 rounded-2xl border border-rose-500/35 p-3.5 text-xs font-bold text-rose-300">
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-rose-400" />
+                  <span>Pushing delete commit to GitHub...</span>
+                </div>
+              )}
+
+              {inlineErrorBlock}
             </>
           )}
         </section>

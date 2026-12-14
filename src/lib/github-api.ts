@@ -8,7 +8,7 @@ export function buildGitHubHeaders(
   const headers: Record<string, string> = {
     Accept: accept,
     "X-GitHub-Api-Version": GITHUB_API_VERSION,
-    "User-Agent": "SSE-GitBox/3.11",
+    "User-Agent": "SSE-GitBox/3.12",
   };
   if (token && token.trim()) {
     headers.Authorization = `Bearer ${token.trim()}`;

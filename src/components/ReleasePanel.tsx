@@ -12,6 +12,7 @@ import {
   FileText,
   GitCommitHorizontal,
   Loader2,
+  Lock,
   LogIn,
   RefreshCw,
   Rocket,
@@ -101,7 +102,19 @@ export function ReleasePanel({
       }
       const data = j as ReleaseContextResponse;
       setCtx(data);
-      setRequestedTag((prev) => prev || data.suggestedTags.minor);
+      setRequestedTag((prev) => {
+        const validTags = [
+          ...(!data.suggestedTags.currentReleased
+            ? [data.suggestedTags.current]
+            : []),
+          data.suggestedTags.patch,
+          data.suggestedTags.minor,
+          data.suggestedTags.major,
+        ];
+        return prev && validTags.includes(prev)
+          ? prev
+          : data.suggestedTags.defaultTag;
+      });
     } catch {
       setError("Network error while inspecting previous releases.");
     } finally {
@@ -455,32 +468,72 @@ export function ReleasePanel({
             ) : (
               <div className="gb-inset space-y-3 rounded-2xl p-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                  <div className="space-y-1.5">
-                    <label className="gb-text-secondary block text-xs font-bold">
-                      Target Release Version / Tag
-                    </label>
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="gb-text-secondary text-xs font-bold">
+                        Target Release Version
+                      </label>
+                      <span className="gb-card gb-text-muted inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-mono text-[10px] font-bold">
+                        Current: {ctx.suggestedTags.current}
+                        {ctx.suggestedTags.currentReleased ? (
+                          <span className="text-emerald-400">(Released)</span>
+                        ) : (
+                          <span className="text-amber-400">(Unreleased)</span>
+                        )}
+                      </span>
+                    </div>
+
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <input
-                        value={requestedTag}
-                        onChange={(e) => setRequestedTag(e.target.value)}
-                        placeholder="v1.0.0"
-                        className="gb-input w-36 rounded-xl px-3 py-2 font-mono text-xs font-bold"
-                      />
+                      {/* Read-only locked target tag display (cannot be edited manually) */}
+                      <div
+                        title="Version tag is controlled by selecting Current, Patch, Minor, or Major"
+                        className="gb-card gb-text-primary inline-flex cursor-not-allowed items-center gap-1.5 rounded-xl border border-blue-500/40 px-3 py-2 font-mono text-xs font-black select-none"
+                      >
+                        <Lock className="h-3 w-3 shrink-0 text-blue-400" />
+                        <span>{requestedTag || ctx.suggestedTags.defaultTag}</span>
+                      </div>
+
                       {(
                         [
-                          { label: "Patch", val: ctx.suggestedTags.patch },
-                          { label: "Minor", val: ctx.suggestedTags.minor },
-                          { label: "Major", val: ctx.suggestedTags.major },
+                          {
+                            label: "Current",
+                            val: ctx.suggestedTags.current,
+                            disabled: ctx.suggestedTags.currentReleased,
+                          },
+                          {
+                            label: "Patch",
+                            val: ctx.suggestedTags.patch,
+                            disabled: false,
+                          },
+                          {
+                            label: "Minor",
+                            val: ctx.suggestedTags.minor,
+                            disabled: false,
+                          },
+                          {
+                            label: "Major",
+                            val: ctx.suggestedTags.major,
+                            disabled: false,
+                          },
                         ] as const
                       ).map((opt) => (
                         <button
                           key={opt.label}
                           type="button"
-                          onClick={() => setRequestedTag(opt.val)}
-                          className={`rounded-xl border px-2.5 py-2 font-mono text-[11px] font-bold transition ${
+                          disabled={opt.disabled}
+                          title={
+                            opt.disabled
+                              ? `${opt.val} is already released on GitHub`
+                              : `Select ${opt.label} (${opt.val})`
+                          }
+                          onClick={() => {
+                            setRequestedTag(opt.val);
+                            if (draftVisible) setDraftTag(opt.val);
+                          }}
+                          className={`rounded-xl border px-2.5 py-2 font-mono text-[11px] font-bold transition disabled:cursor-not-allowed disabled:opacity-45 ${
                             requestedTag === opt.val
                               ? "border-blue-500 bg-blue-600/20 text-blue-400"
-                              : "gb-card gb-text-muted hover:text-blue-400"
+                              : "gb-card gb-text-muted cursor-pointer hover:text-blue-400"
                           }`}
                         >
                           {opt.label}: {opt.val}
@@ -592,14 +645,16 @@ export function ReleasePanel({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
             <div className="sm:col-span-4">
-              <label className="gb-text-secondary mb-1 block text-xs font-bold">
-                Release Tag *
+              <label className="gb-text-secondary mb-1 flex items-center gap-1 text-xs font-bold">
+                <Lock className="h-3 w-3 text-blue-400" />
+                Release Tag (Locked)
               </label>
-              <input
-                value={draftTag}
-                onChange={(e) => setDraftTag(e.target.value)}
-                className="gb-input w-full rounded-xl px-3 py-2 font-mono text-xs font-bold"
-              />
+              <div className="gb-inset gb-text-primary flex w-full cursor-not-allowed items-center justify-between rounded-xl px-3 py-2 font-mono text-xs font-black select-none opacity-90">
+                <span>{draftTag}</span>
+                <span className="gb-text-muted text-[9px] font-bold uppercase">
+                  Auto
+                </span>
+              </div>
             </div>
             <div className="sm:col-span-8">
               <label className="gb-text-secondary mb-1 block text-xs font-bold">

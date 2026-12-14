@@ -267,7 +267,11 @@ export async function GET(req: Request) {
     }
   }
 
-  const suggestedTags = suggestNextVersions({ latestTag, packageVersion });
+  const suggestedTags = suggestNextVersions({
+    latestTag,
+    packageVersion,
+    existingTags: tags,
+  });
 
   const payload: ReleaseContextResponse = {
     owner,
@@ -286,6 +290,9 @@ export async function GET(req: Request) {
     totalAdditions,
     totalDeletions,
     suggestedTags: {
+      current: suggestedTags.current,
+      currentReleased: suggestedTags.currentReleased,
+      defaultTag: suggestedTags.defaultTag,
       patch: suggestedTags.patch,
       minor: suggestedTags.minor,
       major: suggestedTags.major,

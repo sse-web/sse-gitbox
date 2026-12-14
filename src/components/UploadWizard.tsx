@@ -18,6 +18,7 @@ import {
   GitPullRequest,
   Layers,
   Loader2,
+  Lock,
   SkipForward,
   Trash2,
   UploadCloud,
@@ -1003,18 +1004,83 @@ export function UploadWizard({
     }
   }
 
+  const cleanStep1Done = Boolean(branchInfo);
+  const cleanStep2Done = cleanStep1Done && Boolean(wipeInfo);
+  const cleanStep3Done = cleanStep2Done && Boolean(uploadInfo);
+
+  const directStep1Done =
+    (staged.length > 0 && !parsing && !hashingProgress) ||
+    Boolean(directResult);
+
+  const maxUnlockedStep =
+    mode === "clean_replace"
+      ? !cleanStep1Done
+        ? 1
+        : !cleanStep2Done
+          ? 2
+          : !cleanStep3Done
+            ? 3
+            : 4
+      : directStep1Done
+        ? 2
+        : 1;
+
   const stepsList =
     mode === "clean_replace"
       ? [
-          { num: 1, title: "Create Branch", done: Boolean(branchInfo) },
-          { num: 2, title: "Clear Old Files", done: Boolean(wipeInfo) },
-          { num: 3, title: "Upload & Commit", done: Boolean(uploadInfo) },
+          { num: 1, title: "Create Branch", done: cleanStep1Done },
+          { num: 2, title: "Clear Old Files", done: cleanStep2Done },
+          { num: 3, title: "Upload & Commit", done: cleanStep3Done },
           { num: 4, title: "PR / Merge", done: Boolean(mergeInfo) },
         ]
       : [
-          { num: 1, title: "Select Files / ZIP", done: includedFiles.length > 0 || Boolean(directResult) },
+          { num: 1, title: "Select Files / ZIP", done: directStep1Done },
           { num: 2, title: "Branch & Commit", done: Boolean(directResult) },
         ];
+
+  function trySelectStep(target: number) {
+    if (busy || target > maxUnlockedStep) return;
+    setStep(target);
+  }
+
+  const inlineStatusBlock =
+    progress || error ? (
+      <div className="space-y-3 pt-2">
+        {progress && (
+          <div className="gb-inset space-y-1.5 rounded-2xl border border-blue-500/35 p-4">
+            <div className="gb-text-secondary flex items-center justify-between gap-2 text-xs font-bold">
+              <span className="flex min-w-0 items-center gap-2">
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-400" />
+                <span className="truncate">{progress.label}</span>
+              </span>
+              <span className="shrink-0 font-mono text-blue-400">
+                {Math.round(
+                  (progress.done / Math.max(1, progress.total)) * 100
+                )}
+                %
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800/70">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-blue-500 to-emerald-400 transition-all"
+                style={{
+                  width: `${Math.round(
+                    (progress.done / Math.max(1, progress.total)) * 100
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="flex items-start gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-400">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+      </div>
+    ) : null;
 
   const prUrl = `https://github.com/${repoData.owner}/${
     repoData.repo
@@ -1435,22 +1501,35 @@ export function UploadWizard({
         </button>
       </div>
 
-      {/* Visual Stepper Progress Bar */}
+      {/* Visual Stepper Progress Bar (strictly locked until previous steps finish) */}
       <div className="gb-card rounded-2xl p-3 sm:p-4">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div
+          className={`grid grid-cols-2 gap-2 ${
+            stepsList.length === 4 ? "sm:grid-cols-4" : "sm:grid-cols-2"
+          }`}
+        >
           {stepsList.map((s) => {
             const isActive = step === s.num;
+            const isLocked = s.num > maxUnlockedStep;
             return (
               <button
                 key={s.num}
                 type="button"
-                onClick={() => setStep(s.num)}
+                disabled={isLocked || busy}
+                title={
+                  isLocked
+                    ? `Complete Step ${s.num - 1} first to unlock Step ${s.num}`
+                    : `Go to Step ${s.num}: ${s.title}`
+                }
+                onClick={() => trySelectStep(s.num)}
                 className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition ${
                   isActive
                     ? "border-blue-500 bg-blue-500/15"
                     : s.done
-                      ? "border-emerald-500/40 bg-emerald-500/10"
-                      : "gb-inset opacity-75 hover:opacity-100"
+                      ? "cursor-pointer border-emerald-500/40 bg-emerald-500/10 hover:border-emerald-500/70"
+                      : isLocked
+                        ? "gb-inset cursor-not-allowed opacity-45"
+                        : "gb-inset cursor-pointer opacity-85 hover:opacity-100"
                 }`}
               >
                 <span
@@ -1462,7 +1541,13 @@ export function UploadWizard({
                         : "bg-slate-700 text-slate-300"
                   }`}
                 >
-                  {s.done ? <Check className="h-3.5 w-3.5" /> : s.num}
+                  {s.done ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : isLocked ? (
+                    <Lock className="h-3 w-3" />
+                  ) : (
+                    s.num
+                  )}
                 </span>
                 <div className="min-w-0">
                   <div className="gb-text-muted text-[9px] font-bold uppercase">
@@ -1477,34 +1562,6 @@ export function UploadWizard({
           })}
         </div>
       </div>
-
-      {error && (
-        <div className="flex items-start gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-400">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {progress && (
-        <div className="gb-card space-y-1.5 rounded-2xl p-4">
-          <div className="gb-text-secondary flex items-center justify-between text-xs font-bold">
-            <span>{progress.label}</span>
-            <span className="font-mono">
-              {Math.round((progress.done / Math.max(1, progress.total)) * 100)}%
-            </span>
-          </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800/70">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-blue-500 to-emerald-400 transition-all"
-              style={{
-                width: `${Math.round(
-                  (progress.done / Math.max(1, progress.total)) * 100
-                )}%`,
-              }}
-            />
-          </div>
-        </div>
-      )}
 
       {/* ==================== CLEAN REPLACE: 1 FOCUSED STEP AT A TIME ==================== */}
       {mode === "clean_replace" && step === 1 && (
@@ -1551,9 +1608,9 @@ export function UploadWizard({
           <div className="flex justify-end pt-2">
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || !workBranch.trim()}
               onClick={() => void handleStep1Branch()}
-              className="inline-flex items-center gap-2 rounded-2xl bg-blue-600 px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-blue-600/25 hover:bg-blue-500 disabled:opacity-50"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-blue-600 px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-blue-600/25 hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {busy ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1564,6 +1621,8 @@ export function UploadWizard({
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>
+
+          {inlineStatusBlock}
         </section>
       )}
 
@@ -1661,9 +1720,9 @@ export function UploadWizard({
 
               <button
                 type="button"
-                disabled={busy || !branchInfo}
+                disabled={busy || !branchInfo || !wipeMsg.trim()}
                 onClick={() => void handleStep2Wipe()}
-                className="inline-flex items-center gap-2 rounded-2xl bg-rose-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-rose-600/25 hover:bg-rose-500 disabled:opacity-50"
+                className="inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-rose-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-rose-600/25 hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {busy ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -1674,6 +1733,8 @@ export function UploadWizard({
               </button>
             </div>
           </div>
+
+          {inlineStatusBlock}
         </section>
       )}
 
@@ -1738,11 +1799,12 @@ export function UploadWizard({
               disabled={
                 busy ||
                 !branchInfo ||
+                !uploadMsg.trim() ||
                 (includedFiles.length === 0 &&
                   !(didWipeBranch && unchangedReusableFiles.length > 0))
               }
               onClick={() => void handleStep3Upload()}
-              className="inline-flex items-center gap-2 rounded-2xl bg-emerald-600 px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-emerald-600/25 hover:bg-emerald-500 disabled:opacity-50"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-emerald-600 px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-emerald-600/25 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {busy ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1756,6 +1818,8 @@ export function UploadWizard({
                   } & Commit`}
             </button>
           </div>
+
+          {inlineStatusBlock}
         </section>
       )}
 
@@ -1884,7 +1948,7 @@ export function UploadWizard({
                   type="button"
                   disabled={busy}
                   onClick={() => void handleStep4Merge()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-emerald-600/25 hover:bg-emerald-500 disabled:opacity-50"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-emerald-600/25 hover:bg-emerald-500 disabled:opacity-50"
                 >
                   {busy ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1897,6 +1961,8 @@ export function UploadWizard({
               </div>
             </div>
           )}
+
+          {inlineStatusBlock}
         </section>
       )}
 
@@ -1917,14 +1983,16 @@ export function UploadWizard({
           <div className="flex justify-end pt-2">
             <button
               type="button"
-              disabled={staged.length === 0 || Boolean(hashingProgress)}
+              disabled={staged.length === 0 || parsing || Boolean(hashingProgress)}
               onClick={() => setStep(2)}
-              className="inline-flex items-center gap-2 rounded-2xl bg-blue-600 px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-blue-600/25 hover:bg-blue-500 disabled:opacity-50"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-blue-600 px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-blue-600/25 hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Next: Choose Branch &amp; Commit
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>
+
+          {inlineStatusBlock}
         </section>
       )}
 
@@ -1938,30 +2006,6 @@ export function UploadWizard({
               Destination Branch &amp; Commit
             </h2>
           </div>
-
-          {directResult && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-xs text-emerald-300">
-              <span className="flex items-center gap-2 font-bold">
-                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                Uploaded {directResult.filesUploaded} changed file
-                {directResult.filesUploaded === 1 ? "" : "s"}
-                {directResult.filesSkipped > 0
-                  ? ` (skipped ${directResult.filesSkipped} unchanged)`
-                  : ""}{" "}
-                to <code>{directResult.branch}</code> (
-                <code>{directResult.commitSha.slice(0, 7)}</code>)
-              </span>
-              <a
-                href={directResult.commitUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-extrabold underline"
-              >
-                View on GitHub
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            </div>
-          )}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
@@ -2099,11 +2143,13 @@ export function UploadWizard({
               type="button"
               disabled={
                 busy ||
+                !directMsg.trim() ||
+                (directNewBranchEnabled && !directNewBranch.trim()) ||
                 (includedFiles.length === 0 &&
                   !(directReplaceFolder && Boolean(cleanRelPath(targetDir))))
               }
               onClick={() => void handleDirectCommit()}
-              className="inline-flex items-center gap-2 rounded-2xl bg-emerald-600 px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-emerald-600/25 hover:bg-emerald-500 disabled:opacity-50"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-emerald-600 px-6 py-3 text-xs font-extrabold text-white shadow-lg shadow-emerald-600/25 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {busy ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -2114,6 +2160,32 @@ export function UploadWizard({
               {includedFiles.length === 1 ? "" : "s"}
             </button>
           </div>
+
+          {inlineStatusBlock}
+
+          {directResult && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-xs text-emerald-300">
+              <span className="flex items-center gap-2 font-bold">
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                Uploaded {directResult.filesUploaded} changed file
+                {directResult.filesUploaded === 1 ? "" : "s"}
+                {directResult.filesSkipped > 0
+                  ? ` (skipped ${directResult.filesSkipped} unchanged)`
+                  : ""}{" "}
+                to <code>{directResult.branch}</code> (
+                <code>{directResult.commitSha.slice(0, 7)}</code>)
+              </span>
+              <a
+                href={directResult.commitUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-extrabold underline"
+              >
+                View on GitHub
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+          )}
         </section>
       )}
 
