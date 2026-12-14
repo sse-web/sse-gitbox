@@ -292,3 +292,145 @@ export async function highlightCodeForEditor(
     languageLabel: detected.label,
   };
 }
+
+const LANG_HINT_ALIASES: Record<string, { lang: string; label: string }> = {
+  ts: { lang: "typescript", label: "TypeScript" },
+  typescript: { lang: "typescript", label: "TypeScript" },
+  tsx: { lang: "tsx", label: "TSX" },
+  js: { lang: "javascript", label: "JavaScript" },
+  javascript: { lang: "javascript", label: "JavaScript" },
+  jsx: { lang: "jsx", label: "JSX" },
+  mjs: { lang: "javascript", label: "JavaScript" },
+  cjs: { lang: "javascript", label: "JavaScript" },
+  py: { lang: "python", label: "Python" },
+  python: { lang: "python", label: "Python" },
+  sh: { lang: "bash", label: "Shell" },
+  bash: { lang: "bash", label: "Bash" },
+  zsh: { lang: "bash", label: "Zsh" },
+  shell: { lang: "bash", label: "Shell" },
+  console: { lang: "bash", label: "Console" },
+  ps1: { lang: "powershell", label: "PowerShell" },
+  powershell: { lang: "powershell", label: "PowerShell" },
+  pwsh: { lang: "powershell", label: "PowerShell" },
+  json: { lang: "json", label: "JSON" },
+  jsonc: { lang: "jsonc", label: "JSONC" },
+  yml: { lang: "yaml", label: "YAML" },
+  yaml: { lang: "yaml", label: "YAML" },
+  md: { lang: "markdown", label: "Markdown" },
+  markdown: { lang: "markdown", label: "Markdown" },
+  mdx: { lang: "mdx", label: "MDX" },
+  html: { lang: "html", label: "HTML" },
+  xml: { lang: "xml", label: "XML" },
+  svg: { lang: "xml", label: "SVG" },
+  css: { lang: "css", label: "CSS" },
+  scss: { lang: "scss", label: "SCSS" },
+  sql: { lang: "sql", label: "SQL" },
+  kt: { lang: "kotlin", label: "Kotlin" },
+  kts: { lang: "kotlin", label: "Kotlin" },
+  kotlin: { lang: "kotlin", label: "Kotlin" },
+  java: { lang: "java", label: "Java" },
+  go: { lang: "go", label: "Go" },
+  golang: { lang: "go", label: "Go" },
+  rs: { lang: "rust", label: "Rust" },
+  rust: { lang: "rust", label: "Rust" },
+  c: { lang: "c", label: "C" },
+  cpp: { lang: "cpp", label: "C++" },
+  "c++": { lang: "cpp", label: "C++" },
+  cs: { lang: "csharp", label: "C#" },
+  csharp: { lang: "csharp", label: "C#" },
+  php: { lang: "php", label: "PHP" },
+  rb: { lang: "ruby", label: "Ruby" },
+  ruby: { lang: "ruby", label: "Ruby" },
+  swift: { lang: "swift", label: "Swift" },
+  dart: { lang: "dart", label: "Dart" },
+  lua: { lang: "lua", label: "Lua" },
+  vue: { lang: "vue", label: "Vue" },
+  svelte: { lang: "svelte", label: "Svelte" },
+  prisma: { lang: "prisma", label: "Prisma" },
+  toml: { lang: "toml", label: "TOML" },
+  ini: { lang: "ini", label: "INI" },
+  env: { lang: "dotenv", label: "ENV" },
+  dotenv: { lang: "dotenv", label: "ENV" },
+  docker: { lang: "dockerfile", label: "Dockerfile" },
+  dockerfile: { lang: "dockerfile", label: "Dockerfile" },
+  diff: { lang: "diff", label: "Diff" },
+  graphql: { lang: "graphql", label: "GraphQL" },
+  gql: { lang: "graphql", label: "GraphQL" },
+  groovy: { lang: "groovy", label: "Groovy" },
+  gradle: { lang: "groovy", label: "Gradle" },
+  text: { lang: "text", label: "Plain Text" },
+  plaintext: { lang: "text", label: "Plain Text" },
+  txt: { lang: "text", label: "Plain Text" },
+};
+
+export function resolveLanguageByHint(rawHint?: string | null): {
+  lang: BundledLanguage | "text";
+  label: string;
+} {
+  const cleaned = (rawHint || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^language-/, "")
+    .split(/[\s{]/)[0];
+
+  if (!cleaned) return { lang: "text", label: "Code" };
+  const alias = LANG_HINT_ALIASES[cleaned] || EXT_TO_LANG[cleaned];
+  if (alias) {
+    if (alias.lang !== "text" && isBundledLanguage(alias.lang)) {
+      return { lang: alias.lang, label: alias.label };
+    }
+    return { lang: "text", label: alias.label };
+  }
+  if (isBundledLanguage(cleaned)) {
+    return { lang: cleaned, label: cleaned.toUpperCase() };
+  }
+  return { lang: "text", label: cleaned.toUpperCase() };
+}
+
+/**
+ * Highlights a fenced Markdown code block using Shiki (Night Owl / One Light).
+ */
+export async function highlightCodeBlockLines(
+  code: string,
+  langHint?: string | null
+): Promise<{ linesHtml: string[]; languageLabel: string }> {
+  const normalized = normalizeCodeText(code);
+  const resolved = resolveLanguageByHint(langHint);
+
+  if (normalized.length === 0) {
+    return { linesHtml: [], languageLabel: resolved.label };
+  }
+
+  if (normalized.length > 120_000 || resolved.lang === "text") {
+    return {
+      linesHtml: escapePlainCodeLines(normalized),
+      languageLabel: resolved.label,
+    };
+  }
+
+  try {
+    const highlighter = await getShikiHighlighter();
+    await ensureLanguageLoaded(highlighter, resolved.lang);
+
+    const html = highlighter.codeToHtml(normalized, {
+      lang: resolved.lang,
+      themes: {
+        light: SHIKI_LIGHT_THEME,
+        dark: SHIKI_DARK_THEME,
+      },
+      defaultColor: "light",
+    });
+
+    const lines = extractShikiLines(html);
+    if (lines.length > 0) {
+      return { linesHtml: lines, languageLabel: resolved.label };
+    }
+  } catch {
+    /* fallback cleanly to escaped plain text */
+  }
+
+  return {
+    linesHtml: escapePlainCodeLines(normalized),
+    languageLabel: resolved.label,
+  };
+}

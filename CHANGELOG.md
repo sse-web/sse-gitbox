@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.13.0] - 2026-12-14
+
+### Added
+- **Markdown Reader with Shiki Code Highlighting (`src/components/MarkdownReader.tsx`, `src/lib/syntax-highlight.ts`):**
+  - Renders `.md`, `.mdx`, and `.markdown` files with full GFM support (headings, tables, blockquotes, GitHub `[!NOTE]`/`[!TIP]`/`[!WARNING]` alerts, task checklists, inline formatting, relative repository image loading, and internal repo link navigation).
+  - Highlights every fenced code block inside Markdown using **Shiki** (`night-owl` dark / `one-light` light) with line numbers, language badges, and 1-click Copy buttons.
+  - Auto-renders the active folder's `README.md` directly below the file list inside `RepoFileManager` with an **Open Full / Edit** button.
+- **Interactive SVG Previewer & Live Sandboxed File Runners (`src/components/RichFilePreview.tsx`, `src/components/CodeViewerPanel.tsx`, `src/components/RepoFileManager.tsx`):**
+  - **SVG (`.svg`):** Live preview with Checkerboard / Dark / Light canvas toggle, zoom controls, `viewBox` inspector, 1-click **Export PNG**, and Code/Edit switching.
+  - **HTML (`.html`, `.htm`):** Sandboxed `iframe` live runner with Desktop / Tablet / Mobile viewport switcher, Re-run control, and live Console output inspector.
+  - **JavaScript / TypeScript (`.js`, `.mjs`, `.cjs`, `.ts`):** Opt-in browser sandbox runner with captured `console` logs and execution timing.
+  - **CSV / TSV (`.csv`, `.tsv`) & JSON (`.json`):** Searchable, sortable data table viewer and collapsible interactive JSON tree explorer.
+  - **Inline Media & PDF Viewer:** Added inline preview support (up to 8 MB) for `.pdf`, `.mp4`/`.webm`/`.mov` video, `.mp3`/`.wav`/`.ogg`/`.m4a` audio, and `.avif`/`.png`/`.jpg`/`.webp`/`.gif` images.
+  - Added a live **Preview** tab inside inline **Edit** mode (`Edit Code | Preview | Preview Diff`) for Markdown, SVG, HTML, CSV, and JSON files.
+
+### Changed
+- Updated `package.json`, `package-lock.json`, `/api/endpoints`, `/api/health`, `/api/launcher-apps`, `README.md`, and `User-Agent` to `3.13.0`.
+
+---
+
 ## [3.12.0] - 2026-12-14
 
 ### Fixed

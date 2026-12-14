@@ -6,6 +6,7 @@ import JSZip from "jszip";
 import {
   AlertTriangle,
   Archive,
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -31,6 +32,7 @@ import {
   CodeViewerPanel,
   type ViewingFileState,
 } from "@/components/CodeViewerPanel";
+import { MarkdownReader } from "@/components/MarkdownReader";
 import { NewFileModal } from "@/components/NewFileModal";
 import { SseFileIcon, SseFolderIcon } from "@/components/SseFileIcons";
 import type { GitTreeItem, RepoTreeResponse } from "@/lib/types";
@@ -54,17 +56,38 @@ function getCommonPrefix(paths: string[]): string {
   return len > 0 ? `${first.slice(0, len).join("/")}/` : "";
 }
 
-function isImageFilename(path: string): boolean {
+function getMediaKind(
+  path: string
+): "image" | "pdf" | "video" | "audio" | null {
   const ext = (path.split(".").pop() || "").toLowerCase();
-  return ["png", "jpg", "jpeg", "gif", "webp", "ico", "bmp"].includes(ext);
+  if (["png", "jpg", "jpeg", "gif", "webp", "ico", "bmp", "avif"].includes(ext)) {
+    return "image";
+  }
+  if (ext === "pdf") return "pdf";
+  if (["mp4", "webm", "mov", "ogv"].includes(ext)) return "video";
+  if (["mp3", "wav", "ogg", "m4a", "flac", "aac"].includes(ext)) return "audio";
+  return null;
 }
 
-function mimeForImage(path: string): string {
+function mimeForMedia(path: string): string {
   const ext = (path.split(".").pop() || "").toLowerCase();
   if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
   if (ext === "gif") return "image/gif";
   if (ext === "webp") return "image/webp";
   if (ext === "ico") return "image/x-icon";
+  if (ext === "bmp") return "image/bmp";
+  if (ext === "avif") return "image/avif";
+  if (ext === "pdf") return "application/pdf";
+  if (ext === "mp4") return "video/mp4";
+  if (ext === "webm") return "video/webm";
+  if (ext === "mov") return "video/quicktime";
+  if (ext === "ogv") return "video/ogg";
+  if (ext === "mp3") return "audio/mpeg";
+  if (ext === "wav") return "audio/wav";
+  if (ext === "ogg") return "audio/ogg";
+  if (ext === "m4a") return "audio/mp4";
+  if (ext === "flac") return "audio/flac";
+  if (ext === "aac") return "audio/aac";
   return "image/png";
 }
 
@@ -191,13 +214,24 @@ export function RepoFileManager({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Revoke any object URL created for image previews on unmount or file change
+  // Revoke any object URL created for image/media previews on unmount or file change
   useEffect(() => {
     const imgUrl = viewingFile?.imageUrl;
+    const medUrl = viewingFile?.mediaUrl;
     return () => {
       if (imgUrl) URL.revokeObjectURL(imgUrl);
+      if (medUrl && medUrl !== imgUrl) URL.revokeObjectURL(medUrl);
     };
-  }, [viewingFile?.imageUrl]);
+  }, [viewingFile?.imageUrl, viewingFile?.mediaUrl]);
+
+  // Auto-loaded README.md preview for the active folder
+  const [readmeState, setReadmeState] = useState<{
+    path: string;
+    sha: string;
+    size: number;
+    loading: boolean;
+    content: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!rowMenu) return;
@@ -415,15 +449,20 @@ export function RepoFileManager({
     if (entry.type !== "blob") return;
     setRowMenu(null);
 
-    if (entry.size > 1024 * 1024) {
+    const mediaKind = getMediaKind(entry.fullPath);
+    const maxPreviewBytes = mediaKind ? 8 * 1024 * 1024 : 1_500_000;
+
+    if (entry.size > maxPreviewBytes) {
       setViewingFile({
         path: entry.fullPath,
         sha: entry.sha,
         size: entry.size,
         loading: false,
-        content: "File exceeds 1 MB inline preview limit. Use Download above.",
+        content: `File exceeds ${mediaKind ? "8 MB" : "1.5 MB"} inline preview limit. Use Download above.`,
         binary: true,
         imageUrl: null,
+        mediaKind: null,
+        mediaUrl: null,
         error: null,
       });
       return;
@@ -437,14 +476,16 @@ export function RepoFileManager({
       content: "",
       binary: false,
       imageUrl: null,
+      mediaKind: null,
+      mediaUrl: null,
       error: null,
     });
 
     try {
       const bytes = await fetchBlobBytes(entry.sha);
-      if (isImageFilename(entry.fullPath)) {
-        const blob = new Blob([bytes], { type: mimeForImage(entry.fullPath) });
-        const imgUrl = URL.createObjectURL(blob);
+      if (mediaKind) {
+        const blob = new Blob([bytes], { type: mimeForMedia(entry.fullPath) });
+        const objUrl = URL.createObjectURL(blob);
         setViewingFile({
           path: entry.fullPath,
           sha: entry.sha,
@@ -452,7 +493,9 @@ export function RepoFileManager({
           loading: false,
           content: "",
           binary: true,
-          imageUrl: imgUrl,
+          imageUrl: mediaKind === "image" ? objUrl : null,
+          mediaKind,
+          mediaUrl: objUrl,
           error: null,
         });
         return;
@@ -644,9 +687,82 @@ export function RepoFileManager({
     });
   }
 
+  const dirReadmeEntry = useMemo(() => {
+    if (searchQuery.trim()) return null;
+    return (
+      visibleEntries.find(
+        (e) =>
+          e.type === "blob" &&
+          /^readme(\.md|\.mdx|\.markdown)?$/i.test(e.name) &&
+          e.size <= 512 * 1024
+      ) || null
+    );
+  }, [visibleEntries, searchQuery]);
+
+  useEffect(() => {
+    if (!dirReadmeEntry || viewingFile) {
+      if (!dirReadmeEntry) setReadmeState(null);
+      return;
+    }
+    let cancelled = false;
+    setReadmeState({
+      path: dirReadmeEntry.fullPath,
+      sha: dirReadmeEntry.sha,
+      size: dirReadmeEntry.size,
+      loading: true,
+      content: "",
+    });
+    void fetchBlobBytes(dirReadmeEntry.sha)
+      .then((bytes) => {
+        if (cancelled) return;
+        const text = new TextDecoder("utf-8", { fatal: false }).decode(
+          new Uint8Array(bytes)
+        );
+        setReadmeState({
+          path: dirReadmeEntry.fullPath,
+          sha: dirReadmeEntry.sha,
+          size: dirReadmeEntry.size,
+          loading: false,
+          content: text,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setReadmeState(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dirReadmeEntry, viewingFile, repoData.owner, repoData.repo]);
+
+  function handleNavigateRepoPath(targetPath: string) {
+    const clean = targetPath.replace(/^\/+|\/+$/g, "");
+    if (!clean) {
+      setViewingFile(null);
+      navigateToDir("");
+      return;
+    }
+    const hitBlob = blobByPath.get(clean);
+    if (hitBlob) {
+      void openCodeViewer({
+        name: clean.split("/").pop() || clean,
+        fullPath: hitBlob.path,
+        type: "blob",
+        sha: hitBlob.sha,
+        size: hitBlob.size,
+        descendantFiles: [hitBlob],
+      });
+      return;
+    }
+    const isFolder = allBlobs.some((b) => b.path.startsWith(`${clean}/`));
+    if (isFolder) {
+      setViewingFile(null);
+      navigateToDir(clean);
+    }
+  }
+
   const breadcrumbs = currentDir ? currentDir.split("/") : [];
 
-  // Show inline syntax-highlighted Code Viewer when a file is opened (matching 54088.jpg)
+  // Show inline syntax-highlighted Code Viewer / Rich File Previewer when a file is opened
   if (viewingFile) {
     return (
       <CodeViewerPanel
@@ -656,6 +772,8 @@ export function RepoFileManager({
         branch={repoData.branch}
         canWrite={canWrite}
         downloading={singleBusySha === viewingFile.sha}
+        blobByPath={blobByPath}
+        onNavigatePath={handleNavigateRepoPath}
         onBack={() => setViewingFile(null)}
         onDownload={() =>
           void downloadSingleFile(viewingFile.sha, viewingFile.path)
@@ -1146,16 +1264,55 @@ export function RepoFileManager({
         </div>
       </div>
 
-      {/* Subtle Hint Footer (clean, ad-free version of 54087.jpg bottom note) */}
+      {/* Subtle Hint Footer */}
       <div className="gb-text-muted flex flex-wrap items-center justify-between gap-2 px-1 text-[11px]">
         <span>
-          Tap any file for colored code preview · Tick checkboxes to pack a
-          custom <code>.zip</code>.
+          Tap any file to preview Markdown, SVGs, HTML/JS, media, or Shiki code
+          · Tick checkboxes to pack a custom <code>.zip</code>.
         </span>
         <span className="font-mono">
           {visibleEntries.length} item{visibleEntries.length === 1 ? "" : "s"}
         </span>
       </div>
+
+      {/* Auto-Rendered Folder README.md Card (GitHub-style with Shiki highlighting) */}
+      {readmeState && dirReadmeEntry && (
+        <section className="gb-card overflow-hidden rounded-2xl">
+          <div className="gb-divider flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+            <div className="flex items-center gap-2">
+              <BookOpen className="h-4 w-4 text-blue-400" />
+              <code className="gb-text-primary font-mono text-xs font-extrabold">
+                {readmeState.path}
+              </code>
+            </div>
+            <button
+              type="button"
+              onClick={() => void openCodeViewer(dirReadmeEntry)}
+              className="gb-inset gb-text-secondary inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1 text-[11px] font-bold hover:border-blue-500 hover:text-blue-400"
+            >
+              Open Full / Edit
+            </button>
+          </div>
+          <div className="p-5 sm:p-7">
+            {readmeState.loading ? (
+              <div className="gb-text-muted flex items-center justify-center gap-2 py-8 text-xs">
+                <Loader2 className="h-4 w-4 animate-spin text-blue-400" />
+                Rendering {readmeState.path}...
+              </div>
+            ) : (
+              <MarkdownReader
+                content={readmeState.content}
+                filePath={readmeState.path}
+                owner={repoData.owner}
+                repo={repoData.repo}
+                branch={repoData.branch}
+                blobByPath={blobByPath}
+                onNavigatePath={handleNavigateRepoPath}
+              />
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Floating Bottom Selection Action Bar */}
       {selectedItems.length > 0 && (

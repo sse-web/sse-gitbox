@@ -12,22 +12,29 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
   FileDiff,
   History,
   Loader2,
+  Music,
   Pencil,
+  Play,
   Save,
   Search,
   WrapText,
   X,
 } from "lucide-react";
 import { CommitMessageFields } from "@/components/CommitMessageFields";
+import {
+  RichFilePreview,
+  getFilePreviewCapability,
+} from "@/components/RichFilePreview";
 import { ShikiCodeEditor } from "@/components/ShikiCodeEditor";
 import { SseFileIcon } from "@/components/SseFileIcons";
 import { useThemeMode } from "@/components/ThemeProvider";
 import type { CommitStyle } from "@/lib/ai-commit";
 import { combineCommitMessage } from "@/lib/commit-context";
-import type { CommitCoAuthor } from "@/lib/types";
+import type { CommitCoAuthor, GitTreeItem } from "@/lib/types";
 import { computeUnifiedDiff } from "@/lib/git-diff";
 import {
   detectLanguageFromPath,
@@ -59,6 +66,8 @@ export interface ViewingFileState {
   content: string;
   binary: boolean;
   imageUrl: string | null;
+  mediaKind?: "image" | "pdf" | "video" | "audio" | null;
+  mediaUrl?: string | null;
   error: string | null;
 }
 
@@ -73,6 +82,8 @@ export function CodeViewerPanel({
   onDownload,
   onViewHistory,
   onFileCommitted,
+  blobByPath,
+  onNavigatePath,
 }: {
   file: ViewingFileState;
   owner: string;
@@ -84,6 +95,8 @@ export function CodeViewerPanel({
   onDownload: () => void;
   onViewHistory?: (filePath: string) => void;
   onFileCommitted?: (nextContent: string, newSha: string) => void;
+  blobByPath?: Map<string, GitTreeItem>;
+  onNavigatePath?: (targetPath: string) => void;
 }) {
   const { mode } = useThemeMode();
   const [wordWrap, setWordWrap] = useState(false);
@@ -95,9 +108,18 @@ export function CodeViewerPanel({
   const [readMatchCursor, setReadMatchCursor] = useState(0);
   const lineRefs = useRef<Map<number, HTMLTableRowElement>>(new Map());
 
+  const previewCap = useMemo(
+    () => getFilePreviewCapability(file.path),
+    [file.path]
+  );
+  const [viewTab, setViewTab] = useState<"preview" | "code">(
+    previewCap.defaultTab
+  );
+  const [imgBg, setImgBg] = useState<"checker" | "dark" | "light">("checker");
+
   // Inline Editor state
   const [editing, setEditing] = useState(false);
-  const [editorTab, setEditorTab] = useState<"edit" | "diff">("edit");
+  const [editorTab, setEditorTab] = useState<"edit" | "preview" | "diff">("edit");
   const [draftContent, setDraftContent] = useState(file.content);
   const [diffWrap, setDiffWrap] = useState(false);
   const [draftLinesHtml, setDraftLinesHtml] = useState<string[]>([]);
@@ -111,11 +133,17 @@ export function CodeViewerPanel({
     url: string;
   } | null>(null);
 
+  const resolvedMediaUrl = file.mediaUrl || file.imageUrl || null;
+  const resolvedMediaKind =
+    file.mediaKind || (file.imageUrl ? "image" : null);
+
   const canHighlight =
-    !file.loading && !file.binary && !file.imageUrl && !file.error;
+    !file.loading && !file.binary && !resolvedMediaUrl && !file.error;
   const canEdit = canWrite && canHighlight && file.size <= 1_200_000;
+  const hasRichPreview = canHighlight && previewCap.kind !== null;
 
   useEffect(() => {
+    setViewTab(getFilePreviewCapability(file.path).defaultTab);
     setEditing(false);
     setEditorTab("edit");
     setDraftContent(file.content);
@@ -455,6 +483,43 @@ export function CodeViewerPanel({
           {/* Row 2 on Mobile / Right Side on Desktop — Full Width Action Row (Zero Clipping) */}
           <div className="flex flex-wrap items-center justify-between gap-1.5 lg:shrink-0 lg:justify-end">
             <div className="flex flex-wrap items-center gap-1.5">
+              {hasRichPreview && !editing && (
+                <div className="gb-inset inline-flex h-8 items-center rounded-xl p-0.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReadSearchOpen(false);
+                      setViewTab("preview");
+                    }}
+                    className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2.5 transition ${
+                      viewTab === "preview"
+                        ? "bg-blue-600 text-white"
+                        : "gb-text-muted hover:text-blue-400"
+                    }`}
+                  >
+                    {previewCap.kind === "html" ||
+                    previewCap.kind === "js_runner" ? (
+                      <Play className="h-3 w-3" />
+                    ) : (
+                      <Eye className="h-3 w-3" />
+                    )}
+                    <span>{previewCap.tabLabel}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewTab("code")}
+                    className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2.5 transition ${
+                      viewTab === "code"
+                        ? "bg-blue-600 text-white"
+                        : "gb-text-muted hover:text-blue-400"
+                    }`}
+                  >
+                    <Code2 className="h-3 w-3" />
+                    <span>Code</span>
+                  </button>
+                </div>
+              )}
+
               {canEdit && !editing && (
                 <button
                   type="button"
@@ -489,7 +554,7 @@ export function CodeViewerPanel({
                 </button>
               )}
 
-              {canHighlight && !editing && (
+              {canHighlight && !editing && (!hasRichPreview || viewTab === "code") && (
                 <>
                   <button
                     type="button"
@@ -665,6 +730,25 @@ export function CodeViewerPanel({
                   <Code2 className="h-3.5 w-3.5" />
                   Edit Code
                 </button>
+                {previewCap.kind !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setEditorTab("preview")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                      editorTab === "preview"
+                        ? "bg-blue-600 text-white"
+                        : "gb-text-muted hover:text-blue-400"
+                    }`}
+                  >
+                    {previewCap.kind === "html" ||
+                    previewCap.kind === "js_runner" ? (
+                      <Play className="h-3.5 w-3.5" />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" />
+                    )}
+                    {previewCap.tabLabel}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setEditorTab("diff")}
@@ -720,6 +804,19 @@ export function CodeViewerPanel({
                 minHeight={390}
                 onChange={setDraftContent}
               />
+            ) : editorTab === "preview" && previewCap.kind ? (
+              <div className="gb-surface max-h-[60vh] overflow-auto rounded-2xl">
+                <RichFilePreview
+                  kind={previewCap.kind}
+                  content={draftContent}
+                  filePath={file.path}
+                  owner={owner}
+                  repo={repo}
+                  branch={branch}
+                  blobByPath={blobByPath}
+                  onNavigatePath={onNavigatePath}
+                />
+              </div>
             ) : (
               <div className="gb-code-view max-h-[55vh] overflow-auto rounded-2xl border border-[var(--gb-border)] font-mono text-[11.5px] leading-5">
                 {!liveDiff || liveDiff.hunks.length === 0 ? (
@@ -858,8 +955,14 @@ export function CodeViewerPanel({
             </div>
           </div>
         ) : (
-          /* Code / Image Read-Only Content Body */
-          <div className="gb-code-view max-h-[75vh] overflow-auto">
+          /* Rich Preview / Media / Code Read-Only Body */
+          <div
+            className={`${
+              hasRichPreview && viewTab === "preview"
+                ? "gb-surface"
+                : "gb-code-view"
+            } max-h-[78vh] overflow-auto`}
+          >
             {file.loading ? (
               <div className="gb-text-muted flex items-center justify-center gap-2 py-12 text-xs">
                 <Loader2 className="h-4 w-4 animate-spin text-blue-400" />
@@ -869,15 +972,85 @@ export function CodeViewerPanel({
               <div className="py-10 text-center text-xs text-rose-400">
                 {file.error}
               </div>
-            ) : file.imageUrl ? (
-              <div className="flex flex-col items-center justify-center gap-4 p-6">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={file.imageUrl}
-                  alt={file.path}
-                  className="max-h-[60vh] max-w-full rounded-xl border border-slate-800 object-contain"
+            ) : resolvedMediaUrl && resolvedMediaKind === "image" ? (
+              <div className="space-y-3 p-4 sm:p-6">
+                <div className="flex justify-center">
+                  <div className="gb-inset inline-flex rounded-xl p-0.5 text-[11px] font-bold">
+                    {(["checker", "dark", "light"] as const).map((b) => (
+                      <button
+                        key={b}
+                        type="button"
+                        onClick={() => setImgBg(b)}
+                        className={`cursor-pointer rounded-lg px-2.5 py-1 capitalize transition ${
+                          imgBg === b
+                            ? "bg-blue-600 text-white"
+                            : "gb-text-muted hover:text-blue-400"
+                        }`}
+                      >
+                        {b}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div
+                  className={`gb-divider flex min-h-[260px] items-center justify-center rounded-2xl border p-6 ${
+                    imgBg === "light"
+                      ? "bg-white"
+                      : imgBg === "dark"
+                        ? "bg-[#090d16]"
+                        : "gb-checkerboard"
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={resolvedMediaUrl}
+                    alt={file.path}
+                    className="max-h-[60vh] max-w-full rounded-lg object-contain"
+                  />
+                </div>
+              </div>
+            ) : resolvedMediaUrl && resolvedMediaKind === "pdf" ? (
+              <div className="p-3 sm:p-4">
+                <iframe
+                  title={file.path}
+                  src={resolvedMediaUrl}
+                  className="h-[68vh] w-full rounded-xl border border-slate-700/60 bg-white"
                 />
               </div>
+            ) : resolvedMediaUrl && resolvedMediaKind === "video" ? (
+              <div className="flex items-center justify-center p-4 sm:p-6">
+                <video
+                  src={resolvedMediaUrl}
+                  controls
+                  playsInline
+                  className="max-h-[64vh] w-full max-w-3xl rounded-2xl border border-slate-700/60 bg-black"
+                />
+              </div>
+            ) : resolvedMediaUrl && resolvedMediaKind === "audio" ? (
+              <div className="flex flex-col items-center justify-center gap-4 p-8">
+                <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-500/15 text-blue-400">
+                  <Music className="h-7 w-7" />
+                </span>
+                <div className="gb-text-primary font-mono text-xs font-bold">
+                  {file.path.split("/").pop()}
+                </div>
+                <audio
+                  src={resolvedMediaUrl}
+                  controls
+                  className="w-full max-w-md"
+                />
+              </div>
+            ) : hasRichPreview && viewTab === "preview" && previewCap.kind ? (
+              <RichFilePreview
+                kind={previewCap.kind}
+                content={file.content}
+                filePath={file.path}
+                owner={owner}
+                repo={repo}
+                branch={branch}
+                blobByPath={blobByPath}
+                onNavigatePath={onNavigatePath}
+              />
             ) : file.binary ? (
               <div className="gb-text-muted space-y-3 py-12 text-center text-xs">
                 <p>{file.content}</p>
