@@ -25,7 +25,7 @@ import {
   ACTION_CATEGORIES,
   COMMON_ACTION_LANGUAGES,
   normalizeWorkflowFilename,
-} from "@/lib/actions-catalog";
+} from "@/lib/action-constants";
 import type { ActionCategory, WorkflowActionTemplate } from "@/lib/types";
 
 const ACCENT_SWATCHES = [

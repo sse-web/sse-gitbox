@@ -20,7 +20,7 @@ import {
   Zap,
 } from "lucide-react";
 import { ShikiCodeEditor } from "@/components/ShikiCodeEditor";
-import { normalizeWorkflowFilename } from "@/lib/actions-catalog";
+import { normalizeWorkflowFilename } from "@/lib/action-constants";
 import type {
   CommitCoAuthor,
   DetectedRepoActionRecommendation,

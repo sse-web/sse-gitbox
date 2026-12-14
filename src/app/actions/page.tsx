@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { useGitBoxAuth } from "@/components/AuthProvider";
 import { ShikiCodeEditor } from "@/components/ShikiCodeEditor";
-import { ACTION_CATEGORIES } from "@/lib/actions-catalog";
+import { ACTION_CATEGORIES } from "@/lib/action-constants";
 import type { WorkflowActionTemplate } from "@/lib/types";
 
 function ActionsDashboardInner() {
