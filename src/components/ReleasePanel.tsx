@@ -528,7 +528,7 @@ export function ReleasePanel({
                           }
                           onClick={() => {
                             setRequestedTag(opt.val);
-                            if (draftVisible) setDraftTag(opt.val);
+                            if (hasDraft) setDraftTag(opt.val);
                           }}
                           className={`rounded-xl border px-2.5 py-2 font-mono text-[11px] font-bold transition disabled:cursor-not-allowed disabled:opacity-45 ${
                             requestedTag === opt.val

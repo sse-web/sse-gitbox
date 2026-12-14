@@ -1720,7 +1720,7 @@ export function UploadWizard({
 
               <button
                 type="button"
-                disabled={busy || !branchInfo || !wipeMsg.trim()}
+                disabled={busy || !branchInfo || !deleteMsg.trim()}
                 onClick={() => void handleStep2Wipe()}
                 className="inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-rose-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-rose-600/25 hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
               >
