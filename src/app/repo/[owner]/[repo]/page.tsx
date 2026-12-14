@@ -20,6 +20,7 @@ import {
   Settings2,
   ShieldCheck,
   Trash2,
+  Zap,
 } from "lucide-react";
 import { useGitBoxAuth } from "@/components/AuthProvider";
 import { BranchDropdown } from "@/components/BranchDropdown";
@@ -27,6 +28,7 @@ import { CommitHistoryPanel } from "@/components/CommitHistoryPanel";
 import { DeleteWizard } from "@/components/DeleteWizard";
 import { PullRequestPanel } from "@/components/PullRequestPanel";
 import { ReleasePanel } from "@/components/ReleasePanel";
+import { RepoActionsPanel } from "@/components/RepoActionsPanel";
 import { RepoFileManager } from "@/components/RepoFileManager";
 import { UploadWizard } from "@/components/UploadWizard";
 import type { RepoTreeResponse } from "@/lib/types";
@@ -48,7 +50,7 @@ function RepoWorkspaceInner() {
   const [error, setError] = useState<string | null>(sp.get("error"));
 
   const [activeTab, setActiveTab] = useState<
-    "files" | "commits" | "releases" | "prs" | "upload" | "delete"
+    "files" | "commits" | "actions" | "releases" | "prs" | "upload" | "delete"
   >("files");
   const [pendingDeletePaths, setPendingDeletePaths] = useState<string[]>([]);
   const [commitHistoryPath, setCommitHistoryPath] = useState<string>("");
@@ -135,6 +137,7 @@ function RepoWorkspaceInner() {
       !auth.loggedIn &&
       activeTab !== "files" &&
       activeTab !== "commits" &&
+      activeTab !== "actions" &&
       activeTab !== "releases"
     ) {
       setActiveTab("files");
@@ -297,6 +300,19 @@ function RepoWorkspaceInner() {
 
               <button
                 type="button"
+                onClick={() => setActiveTab("actions")}
+                className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                  activeTab === "actions"
+                    ? "bg-blue-500/15 text-blue-400 ring-1 ring-inset ring-blue-500/35"
+                    : "gb-text-muted hover:text-[var(--gb-text-primary)]"
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5" />
+                Actions
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setActiveTab("releases")}
                 className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                   activeTab === "releases"
@@ -422,6 +438,15 @@ function RepoWorkspaceInner() {
                 repo={repoData.repo}
                 branch={repoData.branch}
                 initialPathFilter={commitHistoryPath}
+              />
+            )}
+
+            {activeTab === "actions" && (
+              <RepoActionsPanel
+                key={`act-${repoData.owner}/${repoData.repo}@${repoData.branch}`}
+                repoData={repoData}
+                canWrite={canWrite}
+                onInstalled={() => void loadTree(repoData.branch, currentDir)}
               />
             )}
 

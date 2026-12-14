@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   Sun,
   X,
+  Zap,
 } from "lucide-react";
 import { AppLauncher } from "@/components/AppLauncher";
 import { useGitBoxAuth } from "@/components/AuthProvider";
@@ -122,6 +123,19 @@ export function TopNav() {
 
           {/* Right Controls (Clean Wispbyte-inspired compact icons) */}
           <div className="flex shrink-0 items-center gap-2">
+            <Link
+              href="/actions"
+              title="Predefined GitHub Actions Dashboard"
+              className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-bold transition ${
+                pathname?.startsWith("/actions")
+                  ? "border-blue-500/50 bg-blue-500/15 text-blue-400"
+                  : "gb-inset gb-text-secondary hover:border-blue-500/60 hover:text-blue-400"
+              }`}
+            >
+              <Zap className="h-3.5 w-3.5 text-blue-400" />
+              <span className="hidden sm:inline">Actions</span>
+            </Link>
+
             <button
               type="button"
               onClick={() => {
@@ -214,6 +228,24 @@ export function TopNav() {
                       >
                         <FolderGit2 className="h-3.5 w-3.5 text-blue-400" />
                         Repositories Home
+                      </Link>
+
+                      <Link
+                        href="/actions"
+                        onClick={() => setMenuOpen(false)}
+                        className="gb-row gb-text-secondary flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold"
+                      >
+                        <Zap className="h-3.5 w-3.5 text-emerald-400" />
+                        Actions Dashboard
+                      </Link>
+
+                      <Link
+                        href="/actions/new"
+                        onClick={() => setMenuOpen(false)}
+                        className="gb-row gb-text-secondary flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold"
+                      >
+                        <Plus className="h-3.5 w-3.5 text-blue-400" />
+                        New / Recommend Action
                       </Link>
 
                       {!auth.githubUser ? (

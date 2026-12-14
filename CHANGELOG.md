@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.11.0] - 2026-12-14
+
+### Added
+- **Predefined GitHub Actions Add Box (`Actions` tab inside `/repo/[owner]/[repo]`, `RepoActionsPanel.tsx`, `/api/github/actions/detect`, `/api/github/actions/install`):**
+  - Automatically scans each repository's file tree and `package.json` (root & nested mobile packages) to detect languages and frameworks (`React Native`, `Expo`, `Kotlin`, `Android`, `Vercel`, `Next.js`, `TypeScript`, `Python`, `Changelog`).
+  - Smartly recommends matching workflows—such as **Android APK & AAB Builder** and **Android Keystore Generator** when React Native or Kotlin is detected, **Vercel Deploy** when `vercel.json`/`next` is present, plus **Auto Tag & Release (`release-change.yml`)**, **Auto Release (`release.yml`)**, **Changelog Generator**, **CI Build**, **Auto Assignee**, and **PR Auto-Labeler**.
+  - Supports multi-select batch installation into `.github/workflows/` in a single atomic commit, live YAML customization inside `ShikiCodeEditor`, installed-workflow detection, and optional Co-Authors.
+- **Actions Dashboard & Community Recommendations (`/actions`, `/actions/new`, `/actions/[slug]/edit`, `ActionEditorForm.tsx`, `/api/actions`, `/api/actions/[slug]`):**
+  - Added a dedicated **Actions Dashboard** (`/actions`) linked from `TopNav` with Predefined Actions & User Recommendations tabs, category & language filtering, YAML preview modal, community upvoting (`+1`), and 1-click Admin Approval.
+  - Added dedicated **`/actions/new`** and **`/actions/[slug]/edit`** pages where admins can create/edit predefined actions (with custom languages, auto-detect package/file triggers, required secrets, and Shiki YAML editor) and any logged-in user can recommend new actions.
+
+### Changed
+- Updated `package.json`, `package-lock.json`, `/api/endpoints`, `/api/health`, `/api/launcher-apps`, `README.md`, `generated-api-routes.json`, and `User-Agent` to `3.11.0`.
+
+---
+
 ## [3.10.0] - 2026-12-12
 
 ### Added

@@ -277,3 +277,61 @@ export interface ReleaseContextResponse {
   };
   isAdmin: boolean;
 }
+
+export type ActionCategory =
+  | "mobile"
+  | "release"
+  | "deploy"
+  | "ci"
+  | "automation"
+  | "security"
+  | "other";
+
+export type ActionStatus = "approved" | "recommended";
+
+export interface WorkflowActionTemplate {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  category: ActionCategory;
+  filename: string;
+  yaml: string;
+  languages: string[];
+  detectPackages: string[];
+  detectFiles: string[];
+  universal: boolean;
+  requiredSecrets: string[];
+  accent: string;
+  status: ActionStatus;
+  builtin: boolean;
+  upvotes: number;
+  viewerUpvoted?: boolean;
+  installCount: number;
+  createdBy: {
+    sub: string;
+    name: string;
+    username: string | null;
+    isAdmin: boolean;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DetectedRepoActionRecommendation {
+  action: WorkflowActionTemplate;
+  recommended: boolean;
+  score: number;
+  reasons: string[];
+  installed: boolean;
+}
+
+export interface RepoActionsDetectResponse {
+  owner: string;
+  repo: string;
+  branch: string;
+  detectedLanguages: string[];
+  detectedPackages: string[];
+  installedWorkflows: string[];
+  recommendations: DetectedRepoActionRecommendation[];
+}

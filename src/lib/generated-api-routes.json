@@ -1,7 +1,42 @@
 {
+  "generatedAt": "2026-12-14T18:54:00.000Z",
   "service": "SSE GitBox",
-  "generatedAt": "2026-12-11T03:00:01.041096Z",
   "endpoints": [
+    {
+      "method": "GET",
+      "path": "/api/actions",
+      "service": "SSE GitBox",
+      "description": "List predefined & community-recommended GitHub Actions (GET), and create new actions or submit user recommendations (POST).",
+      "protected": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/actions",
+      "service": "SSE GitBox",
+      "description": "List predefined & community-recommended GitHub Actions (GET), and create new actions or submit user recommendations (POST).",
+      "protected": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/actions/[slug]",
+      "service": "SSE GitBox",
+      "description": "Fetch (GET), edit/upvote/approve (PATCH), or delete (DELETE) a predefined or recommended GitHub Action.",
+      "protected": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/actions/[slug]",
+      "service": "SSE GitBox",
+      "description": "Fetch (GET), edit/upvote/approve (PATCH), or delete (DELETE) a predefined or recommended GitHub Action.",
+      "protected": true
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/actions/[slug]",
+      "service": "SSE GitBox",
+      "description": "Fetch (GET), edit/upvote/approve (PATCH), or delete (DELETE) a predefined or recommended GitHub Action.",
+      "protected": true
+    },
     {
       "method": "POST",
       "path": "/api/ai/commit-message",
@@ -28,7 +63,7 @@
       "path": "/api/auth/callback/sse",
       "service": "SSE GitBox",
       "description": "Complete SSE Accounts OAuth 2.1 PKCE callback and auto-restore saved GitHub App link from MongoDB.",
-      "protected": false
+      "protected": true
     },
     {
       "method": "GET",
@@ -69,8 +104,22 @@
       "method": "GET",
       "path": "/api/endpoints",
       "service": "SSE GitBox",
-      "description": "Auto-discovered list of all SSE GitBox v3.10 API URLs and HTTP methods.",
+      "description": "Auto-discovered list of all SSE GitBox v3.11 API URLs and HTTP methods.",
       "protected": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/github/actions/detect",
+      "service": "SSE GitBox",
+      "description": "Inspect repository tree & package.json to detect languages/frameworks and recommend matching predefined GitHub Actions.",
+      "protected": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/github/actions/install",
+      "service": "SSE GitBox",
+      "description": "Commit one or multiple predefined GitHub Action workflow YAML files into .github/workflows/ atomically.",
+      "protected": true
     },
     {
       "method": "GET",
@@ -139,28 +188,28 @@
       "method": "GET",
       "path": "/api/github/pull-request",
       "service": "SSE GitBox",
-      "description": "List open Pull Requests on GitHub.",
-      "protected": false
+      "description": "List open Pull Requests (GET) or create a Pull Request between two branches on GitHub (POST).",
+      "protected": true
     },
     {
       "method": "POST",
       "path": "/api/github/pull-request",
       "service": "SSE GitBox",
-      "description": "Create a Pull Request between two branches on GitHub.",
+      "description": "List open Pull Requests (GET) or create a Pull Request between two branches on GitHub (POST).",
       "protected": true
     },
     {
       "method": "GET",
       "path": "/api/github/releases",
       "service": "SSE GitBox",
-      "description": "Inspect previous GitHub releases, tags, and changes since last release.",
-      "protected": false
+      "description": "Inspect previous GitHub releases, tags, and changes since last release (GET), and publish approved releases + CHANGELOG.md updates (POST).",
+      "protected": true
     },
     {
       "method": "POST",
       "path": "/api/github/releases",
       "service": "SSE GitBox",
-      "description": "Publish approved GitHub releases and commit CHANGELOG.md / package.json updates.",
+      "description": "Inspect previous GitHub releases, tags, and changes since last release (GET), and publish approved releases + CHANGELOG.md updates (POST).",
       "protected": true
     },
     {
@@ -175,7 +224,7 @@
       "path": "/api/github/tree",
       "service": "SSE GitBox",
       "description": "Load branches and full recursive file tree for /repo/[owner]/[repo].",
-      "protected": true
+      "protected": false
     },
     {
       "method": "POST",
@@ -183,13 +232,6 @@
       "service": "SSE GitBox",
       "description": "Step 2 \u2014 Delete all files (or a target folder) on a branch and push a clean delete commit.",
       "protected": true
-    },
-    {
-      "method": "GET",
-      "path": "/api/health",
-      "service": "SSE GitBox",
-      "description": "Health and optional MongoDB installation-store connectivity check for SSE GitBox.",
-      "protected": false
     },
     {
       "method": "GET",
