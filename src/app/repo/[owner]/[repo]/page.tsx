@@ -33,6 +33,32 @@ import { RepoFileManager } from "@/components/RepoFileManager";
 import { UploadWizard } from "@/components/UploadWizard";
 import type { RepoTreeResponse } from "@/lib/types";
 
+type RepoTab =
+  | "files"
+  | "commits"
+  | "actions"
+  | "releases"
+  | "prs"
+  | "upload"
+  | "delete";
+
+const VALID_REPO_TABS: readonly RepoTab[] = [
+  "files",
+  "commits",
+  "actions",
+  "releases",
+  "prs",
+  "upload",
+  "delete",
+];
+
+function parseRepoTab(raw: string | null): RepoTab {
+  const clean = (raw || "").trim().toLowerCase();
+  return (VALID_REPO_TABS as readonly string[]).includes(clean)
+    ? (clean as RepoTab)
+    : "files";
+}
+
 function RepoWorkspaceInner() {
   const params = useParams<{ owner: string; repo: string }>();
   const router = useRouter();
@@ -43,15 +69,14 @@ function RepoWorkspaceInner() {
   const repo = decodeURIComponent(params.repo || "");
   const initialBranch = sp.get("branch") || "";
   const initialPath = sp.get("path") || "";
+  const urlTab = parseRepoTab(sp.get("tab"));
 
   const [repoData, setRepoData] = useState<RepoTreeResponse | null>(null);
   const [currentDir, setCurrentDir] = useState(initialPath);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(sp.get("error"));
 
-  const [activeTab, setActiveTab] = useState<
-    "files" | "commits" | "actions" | "releases" | "prs" | "upload" | "delete"
-  >("files");
+  const [activeTab, setActiveTab] = useState<RepoTab>(urlTab);
   const [pendingDeletePaths, setPendingDeletePaths] = useState<string[]>([]);
   const [commitHistoryPath, setCommitHistoryPath] = useState<string>("");
   const [prInitialHead, setPrInitialHead] = useState<string>("");
@@ -126,10 +151,39 @@ function RepoWorkspaceInner() {
     void loadTree(initialBranch || undefined, initialPath);
   }, [owner, repo, initialBranch, initialPath, loadTree]);
 
-  // Keep currentDir synced with ?path= for browser Back/Forward navigation
+  // Keep currentDir & activeTab synced with URL query params for reload / Back / Forward
   useEffect(() => {
     setCurrentDir(initialPath);
   }, [initialPath]);
+
+  useEffect(() => {
+    setActiveTab(urlTab);
+  }, [urlTab]);
+
+  const syncUrl = useCallback(
+    (branch: string, dir: string, tab: RepoTab = activeTab) => {
+      const qs = new URLSearchParams();
+      if (branch && repoData && branch !== repoData.defaultBranch) {
+        qs.set("branch", branch);
+      }
+      if (dir) qs.set("path", dir);
+      if (tab && tab !== "files") qs.set("tab", tab);
+      const query = qs.toString() ? `?${qs.toString()}` : "";
+      router.replace(
+        `/repo/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${query}`,
+        { scroll: false }
+      );
+    },
+    [activeTab, owner, repo, repoData, router]
+  );
+
+  const selectTab = useCallback(
+    (nextTab: RepoTab) => {
+      setActiveTab(nextTab);
+      syncUrl(repoData?.branch || initialBranch, currentDir, nextTab);
+    },
+    [currentDir, initialBranch, repoData?.branch, syncUrl]
+  );
 
   useEffect(() => {
     if (
@@ -140,30 +194,26 @@ function RepoWorkspaceInner() {
       activeTab !== "actions" &&
       activeTab !== "releases"
     ) {
-      setActiveTab("files");
+      selectTab("files");
     }
-  }, [auth, activeTab]);
-
-  function syncUrl(branch: string, dir: string) {
-    const qs = new URLSearchParams();
-    if (branch && repoData && branch !== repoData.defaultBranch) {
-      qs.set("branch", branch);
-    }
-    if (dir) qs.set("path", dir);
-    const query = qs.toString() ? `?${qs.toString()}` : "";
-    router.replace(
-      `/repo/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${query}`,
-      { scroll: false }
-    );
-  }
+  }, [auth, activeTab, selectTab]);
 
   const isLoggedIn = Boolean(auth?.loggedIn);
   const canWrite = Boolean(
     isLoggedIn && auth?.githubUser && repoData?.canPush && repoData?.appInstalled
   );
+  const currentRepoQuery = (() => {
+    const qs = new URLSearchParams();
+    if (repoData && repoData.branch !== repoData.defaultBranch) {
+      qs.set("branch", repoData.branch);
+    }
+    if (currentDir) qs.set("path", currentDir);
+    if (activeTab !== "files") qs.set("tab", activeTab);
+    return qs.toString() ? `?${qs.toString()}` : "";
+  })();
   const currentRepoUrl = `/repo/${encodeURIComponent(owner)}/${encodeURIComponent(
     repo
-  )}`;
+  )}${currentRepoQuery}`;
   const installActionUrl =
     repoData?.installationManageUrl || auth?.githubAppInstallUrl || null;
 
@@ -271,7 +321,7 @@ function RepoWorkspaceInner() {
             <div className="flex items-center gap-2 overflow-x-auto pb-3 pt-0.5 no-scrollbar">
               <button
                 type="button"
-                onClick={() => setActiveTab("files")}
+                onClick={() => selectTab("files")}
                 className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                   activeTab === "files"
                     ? "bg-blue-500/15 text-blue-400 ring-1 ring-inset ring-blue-500/35"
@@ -286,7 +336,7 @@ function RepoWorkspaceInner() {
                 type="button"
                 onClick={() => {
                   setCommitHistoryPath(currentDir);
-                  setActiveTab("commits");
+                  selectTab("commits");
                 }}
                 className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                   activeTab === "commits"
@@ -300,7 +350,7 @@ function RepoWorkspaceInner() {
 
               <button
                 type="button"
-                onClick={() => setActiveTab("actions")}
+                onClick={() => selectTab("actions")}
                 className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                   activeTab === "actions"
                     ? "bg-blue-500/15 text-blue-400 ring-1 ring-inset ring-blue-500/35"
@@ -313,7 +363,7 @@ function RepoWorkspaceInner() {
 
               <button
                 type="button"
-                onClick={() => setActiveTab("releases")}
+                onClick={() => selectTab("releases")}
                 className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                   activeTab === "releases"
                     ? "bg-blue-500/15 text-blue-400 ring-1 ring-inset ring-blue-500/35"
@@ -328,7 +378,7 @@ function RepoWorkspaceInner() {
                 <>
                   <button
                     type="button"
-                    onClick={() => setActiveTab("prs")}
+                    onClick={() => selectTab("prs")}
                     className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                       activeTab === "prs"
                         ? "bg-blue-500/15 text-blue-400 ring-1 ring-inset ring-blue-500/35"
@@ -341,7 +391,7 @@ function RepoWorkspaceInner() {
 
                   <button
                     type="button"
-                    onClick={() => setActiveTab("upload")}
+                    onClick={() => selectTab("upload")}
                     className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                       activeTab === "upload"
                         ? "bg-blue-500/15 text-blue-400 ring-1 ring-inset ring-blue-500/35"
@@ -354,7 +404,7 @@ function RepoWorkspaceInner() {
 
                   <button
                     type="button"
-                    onClick={() => setActiveTab("delete")}
+                    onClick={() => selectTab("delete")}
                     className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                       activeTab === "delete"
                         ? "bg-rose-500/15 text-rose-400 ring-1 ring-inset ring-rose-500/35"
@@ -414,19 +464,19 @@ function RepoWorkspaceInner() {
                   setCurrentDir(nextDir);
                   syncUrl(repoData.branch, nextDir);
                 }}
-                onOpenUpload={canWrite ? () => setActiveTab("upload") : undefined}
+                onOpenUpload={canWrite ? () => selectTab("upload") : undefined}
                 onDeletePathsRequest={
                   canWrite
                     ? (paths) => {
                         setPendingDeletePaths(paths);
-                        setActiveTab("delete");
+                        selectTab("delete");
                       }
                     : undefined
                 }
                 onRepoMutated={() => void loadTree(repoData.branch, currentDir)}
                 onViewFileHistory={(filePath) => {
                   setCommitHistoryPath(filePath);
-                  setActiveTab("commits");
+                  selectTab("commits");
                 }}
               />
             )}
@@ -558,7 +608,7 @@ function RepoWorkspaceInner() {
                   }}
                   onOpenPullRequestTab={(headBranch) => {
                     setPrInitialHead(headBranch);
-                    setActiveTab("prs");
+                    selectTab("prs");
                   }}
                 />
               ) : (
@@ -572,7 +622,7 @@ function RepoWorkspaceInner() {
                     syncUrl(b, "");
                     void loadTree(b, "");
                   }}
-                  onGoToUpload={() => setActiveTab("upload")}
+                  onGoToUpload={() => selectTab("upload")}
                 />
               )
             )}

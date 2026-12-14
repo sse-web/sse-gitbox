@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.14.0] - 2026-12-14
+
+### Added
+- **VS Code-Style JSON Schema IntelliSense in `ShikiCodeEditor` (`src/lib/json-schema-catalog.ts`, `src/lib/json-schema-engine.ts`, `src/components/JsonSchemaPopover.tsx`, `src/components/ShikiCodeEditor.tsx`):**
+  - Predefined JSON Schemas & Default JSON templates for `vercel.json`, `tsconfig.json` / `jsconfig.json`, `package.json`, `eas.json`, `app.json`, `.prettierrc.json`, `manifest.json`, and `components.json`.
+  - Cursor-aware property key & enum/boolean value autocomplete triggered automatically while typing, via `Ctrl+Space`, or via the mobile-friendly **Suggest** toolbar button, plus live syntax & schema validation problems with click-to-jump line numbers.
+  - **Add Any Custom Schema** (`POST /api/schemas` + `localStorage`) via any public HTTPS JSON Schema URL (proxied safely through `GET /api/json-schema?url=...`) or pasted inline JSON Schema, plus automatic `"$schema"` URL detection inside any JSON file.
+  - **Replace with Default JSON** 1-click button (undoable via Undo) and **Insert `$schema`** shortcut.
+- **Persistent URL Tab Synchronization (`?tab=...`):**
+  - Synced active tabs in `/repo/[owner]/[repo]` (`files`, `commits`, `actions`, `releases`, `prs`, `upload`, `delete`) and `/actions` (`approved`, `recommended`, `all`) to the URL query string so reloads, shared links, sign-in redirects, and browser Back/Forward always stay on the same tab.
+
+### Changed
+- Updated `package.json`, `package-lock.json`, `/api/endpoints`, `/api/health`, `/api/launcher-apps`, `generated-api-routes.json`, `README.md`, and `User-Agent` to `3.14.0`.
+
+---
+
 ## [3.13.0] - 2026-12-14
 
 ### Added

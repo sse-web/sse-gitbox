@@ -14,6 +14,8 @@ declare global {
   var _sseGitBoxAiUsageIndexesReady: Promise<void> | undefined;
   // eslint-disable-next-line no-var
   var _sseGitBoxActionsIndexesReady: Promise<void> | undefined;
+  // eslint-disable-next-line no-var
+  var _sseGitBoxSchemasIndexesReady: Promise<void> | undefined;
 }
 
 function getNormalizedMongoUri(): string | null {
@@ -116,6 +118,20 @@ export async function getActionsCollection(): Promise<Collection<Document>> {
       col.createIndex({ status: 1, category: 1 }),
       col.createIndex({ languages: 1 }),
     ])
+      .then(() => undefined)
+      .catch(() => undefined);
+  }
+
+  return col;
+}
+
+export async function getJsonSchemasCollection(): Promise<Collection<Document>> {
+  const db = await getDb();
+  const col = db.collection<Document>("gitbox_json_schemas");
+
+  if (!globalThis._sseGitBoxSchemasIndexesReady) {
+    globalThis._sseGitBoxSchemasIndexesReady = col
+      .createIndex({ slug: 1 }, { unique: true })
       .then(() => undefined)
       .catch(() => undefined);
   }

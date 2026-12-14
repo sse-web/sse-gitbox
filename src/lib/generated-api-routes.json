@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T18:54:00.000Z",
+  "generatedAt": "2026-12-14T21:45:00.000Z",
   "service": "SSE GitBox",
   "endpoints": [
     {
@@ -104,7 +104,7 @@
       "method": "GET",
       "path": "/api/endpoints",
       "service": "SSE GitBox",
-      "description": "Auto-discovered list of all SSE GitBox v3.11 API URLs and HTTP methods.",
+      "description": "Auto-discovered list of all SSE GitBox v3.14 API URLs and HTTP methods.",
       "protected": false
     },
     {
@@ -235,10 +235,45 @@
     },
     {
       "method": "GET",
+      "path": "/api/health",
+      "service": "SSE GitBox",
+      "description": "Health and optional MongoDB installation-store connectivity check for SSE GitBox.",
+      "protected": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/json-schema",
+      "service": "SSE GitBox",
+      "description": "Proxy and cache external HTTPS JSON Schemas (Vercel, SchemaStore, custom URLs) for browser IntelliSense.",
+      "protected": false
+    },
+    {
+      "method": "GET",
       "path": "/api/launcher-apps",
       "service": "SSE GitBox",
       "description": "Cached proxy fetching up to 6 pinned SSE ecosystem apps from SSE Accounts (/api/apps) for the App Launcher.",
       "protected": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/schemas",
+      "service": "SSE GitBox",
+      "description": "List predefined & custom JSON Schema presets (GET), add custom schemas (POST), or delete custom schemas (DELETE).",
+      "protected": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/schemas",
+      "service": "SSE GitBox",
+      "description": "List predefined & custom JSON Schema presets (GET), add custom schemas (POST), or delete custom schemas (DELETE).",
+      "protected": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/schemas",
+      "service": "SSE GitBox",
+      "description": "List predefined & custom JSON Schema presets (GET), add custom schemas (POST), or delete custom schemas (DELETE).",
+      "protected": true
     },
     {
       "method": "GET",

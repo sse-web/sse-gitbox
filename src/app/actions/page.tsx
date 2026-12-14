@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   Check,
@@ -25,13 +25,32 @@ import { ACTION_CATEGORIES } from "@/lib/action-constants";
 import type { WorkflowActionTemplate } from "@/lib/types";
 
 function ActionsDashboardInner() {
+  const router = useRouter();
   const sp = useSearchParams();
   const { auth } = useGitBoxAuth();
   const isAdmin = Boolean(auth?.isAdmin);
   const viewerSub = auth?.sseUser?.sub || null;
 
-  const initialTab = sp.get("tab") === "recommended" ? "recommended" : "approved";
-  const [tab, setTab] = useState<"approved" | "recommended" | "all">(initialTab);
+  const rawTab = sp.get("tab");
+  const urlTab: "approved" | "recommended" | "all" =
+    rawTab === "recommended"
+      ? "recommended"
+      : rawTab === "all"
+        ? "all"
+        : "approved";
+  const [tab, setTab] = useState<"approved" | "recommended" | "all">(urlTab);
+
+  useEffect(() => {
+    setTab(urlTab);
+  }, [urlTab]);
+
+  function selectActionsTab(nextTab: "approved" | "recommended" | "all") {
+    setTab(nextTab);
+    const qs = new URLSearchParams();
+    if (nextTab !== "approved") qs.set("tab", nextTab);
+    const qStr = qs.toString() ? `?${qs.toString()}` : "";
+    router.replace(`/actions${qStr}`, { scroll: false });
+  }
   const [actions, setActions] = useState<WorkflowActionTemplate[]>([]);
   const [languages, setLanguages] = useState<string[]>([]);
   const [counts, setCounts] = useState({ total: 0, approved: 0, recommended: 0 });
@@ -244,7 +263,7 @@ function ActionsDashboardInner() {
           <div className="gb-inset inline-flex flex-wrap gap-1 rounded-2xl p-1 text-xs font-bold">
             <button
               type="button"
-              onClick={() => setTab("approved")}
+              onClick={() => selectActionsTab("approved")}
               className={`cursor-pointer rounded-xl px-3.5 py-1.5 transition ${
                 tab === "approved"
                   ? "bg-blue-600 text-white"
@@ -255,7 +274,7 @@ function ActionsDashboardInner() {
             </button>
             <button
               type="button"
-              onClick={() => setTab("recommended")}
+              onClick={() => selectActionsTab("recommended")}
               className={`cursor-pointer rounded-xl px-3.5 py-1.5 transition ${
                 tab === "recommended"
                   ? "bg-emerald-600 text-white"
@@ -267,7 +286,7 @@ function ActionsDashboardInner() {
             {isAdmin && (
               <button
                 type="button"
-                onClick={() => setTab("all")}
+                onClick={() => selectActionsTab("all")}
                 className={`cursor-pointer rounded-xl px-3.5 py-1.5 transition ${
                   tab === "all"
                     ? "bg-blue-600 text-white"
