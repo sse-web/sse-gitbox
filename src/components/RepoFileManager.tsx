@@ -688,7 +688,7 @@ export function RepoFileManager({
   }
 
   const dirReadmeEntry = useMemo(() => {
-    if (searchQuery.trim()) return null;
+    if (search.trim()) return null;
     return (
       visibleEntries.find(
         (e) =>
@@ -697,7 +697,7 @@ export function RepoFileManager({
           e.size <= 512 * 1024
       ) || null
     );
-  }, [visibleEntries, searchQuery]);
+  }, [visibleEntries, search]);
 
   useEffect(() => {
     if (!dirReadmeEntry || viewingFile) {
@@ -732,7 +732,7 @@ export function RepoFileManager({
     return () => {
       cancelled = true;
     };
-  }, [dirReadmeEntry, viewingFile, repoData.owner, repoData.repo]);
+  }, [dirReadmeEntry, viewingFile, fetchBlobBytes]);
 
   function handleNavigateRepoPath(targetPath: string) {
     const clean = targetPath.replace(/^\/+|\/+$/g, "");
