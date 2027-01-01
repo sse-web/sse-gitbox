@@ -8,7 +8,7 @@ export function buildGitHubHeaders(
   const headers: Record<string, string> = {
     Accept: accept,
     "X-GitHub-Api-Version": GITHUB_API_VERSION,
-    "User-Agent": "SSE-GitBox/3.14",
+    "User-Agent": "SSE-GitBox/3.15",
   };
   if (token && token.trim()) {
     headers.Authorization = `Bearer ${token.trim()}`;
@@ -44,6 +44,116 @@ export async function ghFetch(
   });
 }
 
+export function getRetryAfterSeconds(res: Response): number | null {
+  const raw = res.headers.get("retry-after");
+  if (raw) {
+    const num = Number(raw);
+    if (Number.isFinite(num) && num > 0) {
+      return Math.ceil(num);
+    }
+    const parsedDate = Date.parse(raw);
+    if (Number.isFinite(parsedDate)) {
+      const diff = Math.ceil((parsedDate - Date.now()) / 1000);
+      if (diff > 0) return diff;
+    }
+  }
+  if (res.status === 429) return 15;
+  if (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0") {
+    const resetEpoch = Number(res.headers.get("x-ratelimit-reset"));
+    if (Number.isFinite(resetEpoch) && resetEpoch > 0) {
+      const diff = Math.ceil(resetEpoch - Date.now() / 1000);
+      if (diff > 0 && diff <= 120) return diff;
+    }
+  }
+  return null;
+}
+
+export function isRetryableGitHubError(
+  status: number,
+  message?: string,
+  hasRetryAfter?: boolean
+): boolean {
+  if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504) {
+    return true;
+  }
+  if (status === 403) {
+    if (hasRetryAfter) return true;
+    const lower = (message || "").toLowerCase();
+    if (
+      lower.includes("secondary rate limit") ||
+      lower.includes("abuse") ||
+      lower.includes("temporarily blocked")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function ghFetchWithRetry(
+  endpoint: string,
+  opts?: {
+    method?: string;
+    token?: string | null;
+    accept?: string;
+    body?: unknown;
+    timeoutMs?: number;
+    maxRetries?: number;
+    maxInlineWaitMs?: number;
+  }
+): Promise<Response> {
+  const maxRetries = opts?.maxRetries ?? 2;
+  const maxInlineWaitMs = opts?.maxInlineWaitMs ?? 5_000;
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    try {
+      const res = await ghFetch(endpoint, opts);
+      if (res.ok || attempt === maxRetries) {
+        return res;
+      }
+
+      const retryAfterSec = getRetryAfterSeconds(res);
+      const isTransient =
+        res.status === 429 ||
+        res.status === 500 ||
+        res.status === 502 ||
+        res.status === 503 ||
+        res.status === 504 ||
+        (res.status === 403 && retryAfterSec !== null);
+
+      if (!isTransient) {
+        return res;
+      }
+
+      // If GitHub requests a longer cooldown than our serverless route can wait inline,
+      // return immediately so the client can show a countdown and retry cleanly.
+      if (retryAfterSec !== null && retryAfterSec * 1000 > maxInlineWaitMs) {
+        return res;
+      }
+
+      const waitMs =
+        retryAfterSec !== null
+          ? retryAfterSec * 1000
+          : Math.min(maxInlineWaitMs, 600 * Math.pow(2, attempt) + Math.floor(Math.random() * 250));
+      await sleep(waitMs);
+    } catch (err) {
+      lastError = err;
+      if (attempt === maxRetries) {
+        throw err;
+      }
+      const waitMs = Math.min(maxInlineWaitMs, 600 * Math.pow(2, attempt));
+      await sleep(waitMs);
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error("GitHub API request failed.");
+}
+
 export async function readGitHubError(res: Response): Promise<string> {
   try {
     const j = (await res.json()) as {
@@ -53,6 +163,16 @@ export async function readGitHubError(res: Response): Promise<string> {
     const detail = j.errors?.map((e) => e.message).filter(Boolean).join("; ");
     if (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0") {
       return "GitHub API rate limit reached (60/hr without sign-in). Sign in and connect the SSE GitBox GitHub App to unlock 5,000 requests/hr.";
+    }
+    if (
+      res.status === 429 ||
+      (res.status === 403 &&
+        (j.message || "").toLowerCase().includes("secondary rate limit"))
+    ) {
+      const retrySec = getRetryAfterSeconds(res);
+      return retrySec
+        ? `GitHub secondary rate limit hit — retry after ${retrySec}s.`
+        : "GitHub secondary rate limit hit — please wait a few seconds and retry.";
     }
     if (j.message && detail) return `${j.message} (${detail})`;
     if (j.message) return j.message;

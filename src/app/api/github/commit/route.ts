@@ -2,7 +2,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
-  ghFetch,
+  getRetryAfterSeconds,
+  ghFetchWithRetry,
+  isRetryableGitHubError,
   isValidBranchName,
   isValidGitSha,
   isValidRepoSegment,
@@ -13,6 +15,9 @@ import { CLEAN_MARKER_PATH, requireWriteGuard } from "@/lib/github-session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+const TREE_CHUNK_SIZE = 250;
 
 const commitSchema = z.object({
   owner: z.string().trim().min(1),
@@ -28,16 +33,16 @@ const commitSchema = z.object({
         mode: z.enum(["100644", "100755"]).optional().default("100644"),
       })
     )
-    .max(2000)
+    .max(10000)
     .default([]),
   deletePaths: z
     .array(z.string().trim().min(1).max(500))
-    .max(1000)
+    .max(5000)
     .optional()
     .default([]),
   preservePaths: z
     .array(z.string().trim().min(1).max(500))
-    .max(4000)
+    .max(10000)
     .optional()
     .default([]),
   replaceFolder: z.string().trim().max(400).optional().default(""),
@@ -49,6 +54,24 @@ const commitSchema = z.object({
     })
     .optional(),
 });
+
+async function errorResponseFromGitHub(res: Response, prefix?: string) {
+  const retryAfterSec = getRetryAfterSeconds(res);
+  const err = await readGitHubError(res);
+  const retryable = isRetryableGitHubError(
+    res.status,
+    err,
+    retryAfterSec !== null
+  );
+  return NextResponse.json(
+    {
+      error: prefix ? `${prefix}: ${err}` : err,
+      retryable,
+      ...(retryAfterSec !== null ? { retryAfterSec } : {}),
+    },
+    { status: res.status, headers: { "Cache-Control": "no-store" } }
+  );
+}
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
@@ -104,7 +127,7 @@ export async function POST(req: Request) {
 
   const targetBranch = newBranch.trim() || branch;
 
-  let refRes = await ghFetch(
+  let refRes = await ghFetchWithRetry(
     `/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(branch)}`,
     { token }
   );
@@ -112,7 +135,7 @@ export async function POST(req: Request) {
   // Empty repo initialization via Contents API
   if ((refRes.status === 404 || refRes.status === 409) && emptyRepoBootstrap) {
     const bootPath = sanitizeRepoPath(emptyRepoBootstrap.path);
-    const putRes = await ghFetch(
+    const putRes = await ghFetchWithRetry(
       `/repos/${owner}/${repo}/contents/${bootPath
         .split("/")
         .map(encodeURIComponent)
@@ -128,10 +151,9 @@ export async function POST(req: Request) {
       }
     );
     if (!putRes.ok) {
-      const err = await readGitHubError(putRes);
-      return NextResponse.json(
-        { error: `Failed to initialize empty repository: ${err}` },
-        { status: putRes.status }
+      return errorResponseFromGitHub(
+        putRes,
+        "Failed to initialize empty repository"
       );
     }
     const putData = (await putRes.json()) as {
@@ -149,18 +171,14 @@ export async function POST(req: Request) {
         filesDeleted: 0,
       });
     }
-    refRes = await ghFetch(
+    refRes = await ghFetchWithRetry(
       `/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(branch)}`,
       { token }
     );
   }
 
   if (!refRes.ok) {
-    const err = await readGitHubError(refRes);
-    return NextResponse.json(
-      { error: `Could not read branch "${branch}": ${err}` },
-      { status: refRes.status }
-    );
+    return errorResponseFromGitHub(refRes, `Could not read branch "${branch}"`);
   }
 
   const refData = (await refRes.json()) as { object?: { sha?: string } };
@@ -172,13 +190,12 @@ export async function POST(req: Request) {
     );
   }
 
-  const parentRes = await ghFetch(
+  const parentRes = await ghFetchWithRetry(
     `/repos/${owner}/${repo}/git/commits/${parentCommitSha}`,
     { token }
   );
   if (!parentRes.ok) {
-    const err = await readGitHubError(parentRes);
-    return NextResponse.json({ error: err }, { status: parentRes.status });
+    return errorResponseFromGitHub(parentRes);
   }
   const parentData = (await parentRes.json()) as { tree?: { sha?: string } };
   const baseTreeSha = parentData.tree?.sha;
@@ -218,7 +235,7 @@ export async function POST(req: Request) {
   // Inspect existing tree if we need to strip `.gitbox-clean` or replace a subfolder
   const cleanReplaceFolder = sanitizeRepoPath(replaceFolder);
   if (cleanReplaceFolder || (removeCleanMarker && blobs.length > 0)) {
-    const existingTreeRes = await ghFetch(
+    const existingTreeRes = await ghFetchWithRetry(
       `/repos/${owner}/${repo}/git/trees/${baseTreeSha}?recursive=1`,
       { token }
     );
@@ -278,45 +295,51 @@ export async function POST(req: Request) {
     );
   }
 
-  const newTreeRes = await ghFetch(`/repos/${owner}/${repo}/git/trees`, {
-    method: "POST",
-    token,
-    body: {
-      base_tree: baseTreeSha,
-      tree: treeEntries,
-    },
-    timeoutMs: 30_000,
-  });
-  if (!newTreeRes.ok) {
-    const err = await readGitHubError(newTreeRes);
-    return NextResponse.json(
-      { error: `Failed creating Git tree: ${err}` },
-      { status: newTreeRes.status }
+  // Chain Git tree creation in chunks of TREE_CHUNK_SIZE so large commits (e.g. 500–2000+ entries)
+  // never hit GitHub's single-request /git/trees payload or timeout limits.
+  let currentTreeSha = baseTreeSha;
+  for (let i = 0; i < treeEntries.length; i += TREE_CHUNK_SIZE) {
+    const chunk = treeEntries.slice(i, i + TREE_CHUNK_SIZE);
+    const newTreeRes = await ghFetchWithRetry(
+      `/repos/${owner}/${repo}/git/trees`,
+      {
+        method: "POST",
+        token,
+        body: {
+          base_tree: currentTreeSha,
+          tree: chunk,
+        },
+        timeoutMs: 30_000,
+        maxRetries: 2,
+      }
     );
-  }
-  const newTreeData = (await newTreeRes.json()) as { sha?: string };
-  if (!newTreeData.sha) {
-    return NextResponse.json(
-      { error: "GitHub did not return a new tree SHA." },
-      { status: 500 }
-    );
+    if (!newTreeRes.ok) {
+      return errorResponseFromGitHub(newTreeRes, "Failed creating Git tree");
+    }
+    const newTreeData = (await newTreeRes.json()) as { sha?: string };
+    if (!newTreeData.sha) {
+      return NextResponse.json(
+        { error: "GitHub did not return a new tree SHA." },
+        { status: 500 }
+      );
+    }
+    currentTreeSha = newTreeData.sha;
   }
 
-  const newCommitRes = await ghFetch(`/repos/${owner}/${repo}/git/commits`, {
-    method: "POST",
-    token,
-    body: {
-      message,
-      tree: newTreeData.sha,
-      parents: [parentCommitSha],
-    },
-  });
+  const newCommitRes = await ghFetchWithRetry(
+    `/repos/${owner}/${repo}/git/commits`,
+    {
+      method: "POST",
+      token,
+      body: {
+        message,
+        tree: currentTreeSha,
+        parents: [parentCommitSha],
+      },
+    }
+  );
   if (!newCommitRes.ok) {
-    const err = await readGitHubError(newCommitRes);
-    return NextResponse.json(
-      { error: `Failed creating Git commit: ${err}` },
-      { status: newCommitRes.status }
-    );
+    return errorResponseFromGitHub(newCommitRes, "Failed creating Git commit");
   }
   const newCommitData = (await newCommitRes.json()) as {
     sha?: string;
@@ -330,25 +353,25 @@ export async function POST(req: Request) {
   }
 
   if (newBranch.trim() && newBranch.trim() !== branch) {
-    const createRefRes = await ghFetch(`/repos/${owner}/${repo}/git/refs`, {
-      method: "POST",
-      token,
-      body: {
-        ref: `refs/heads/${newBranch.trim()}`,
-        sha: newCommitData.sha,
-      },
-    });
-    if (!createRefRes.ok) {
-      const err = await readGitHubError(createRefRes);
-      return NextResponse.json(
-        {
-          error: `Commit created, but could not create branch "${newBranch.trim()}": ${err}`,
+    const createRefRes = await ghFetchWithRetry(
+      `/repos/${owner}/${repo}/git/refs`,
+      {
+        method: "POST",
+        token,
+        body: {
+          ref: `refs/heads/${newBranch.trim()}`,
+          sha: newCommitData.sha,
         },
-        { status: createRefRes.status }
+      }
+    );
+    if (!createRefRes.ok) {
+      return errorResponseFromGitHub(
+        createRefRes,
+        `Commit created, but could not create branch "${newBranch.trim()}"`
       );
     }
   } else {
-    const updateRefRes = await ghFetch(
+    const updateRefRes = await ghFetchWithRetry(
       `/repos/${owner}/${repo}/git/refs/heads/${encodeURIComponent(branch)}`,
       {
         method: "PATCH",
@@ -360,10 +383,9 @@ export async function POST(req: Request) {
       }
     );
     if (!updateRefRes.ok) {
-      const err = await readGitHubError(updateRefRes);
-      return NextResponse.json(
-        { error: `Could not update branch "${branch}": ${err}` },
-        { status: updateRefRes.status }
+      return errorResponseFromGitHub(
+        updateRefRes,
+        `Could not update branch "${branch}"`
       );
     }
   }

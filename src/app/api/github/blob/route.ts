@@ -2,7 +2,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
+  getRetryAfterSeconds,
   ghFetch,
+  ghFetchWithRetry,
+  isRetryableGitHubError,
   isValidGitSha,
   isValidRepoSegment,
   readGitHubError,
@@ -12,6 +15,7 @@ import { requireWriteGuard, resolveReadToken } from "@/lib/github-session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -67,6 +71,10 @@ const createBlobSchema = z.object({
     .max(20),
 });
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   const parsed = createBlobSchema.safeParse(body);
@@ -90,59 +98,117 @@ export async function POST(req: Request) {
     .filter((f) => Boolean(f.cleanPath));
 
   const results: Array<{ path: string; sha: string; mode: string }> = [];
-  const CONCURRENCY = 4;
+  // Keep concurrency gentle (2) so large multi-hundred-file uploads don't trigger
+  // GitHub's secondary rate limit (abuse detection) on mutating POST /git/blobs calls.
+  const CONCURRENCY = 2;
 
   for (let i = 0; i < validFiles.length; i += CONCURRENCY) {
+    if (i > 0) {
+      await sleep(100);
+    }
     const chunk = validFiles.slice(i, i + CONCURRENCY);
     const settled = await Promise.all(
       chunk.map(async (f) => {
-        const blobRes = await ghFetch(`/repos/${owner}/${repo}/git/blobs`, {
-          method: "POST",
-          token: guard.token,
-          body: {
-            content: f.contentBase64,
-            encoding: "base64",
-          },
-          timeoutMs: 30_000,
-        });
+        try {
+          const blobRes = await ghFetchWithRetry(
+            `/repos/${owner}/${repo}/git/blobs`,
+            {
+              method: "POST",
+              token: guard.token,
+              body: {
+                content: f.contentBase64,
+                encoding: "base64",
+              },
+              timeoutMs: 25_000,
+              maxRetries: 2,
+              maxInlineWaitMs: 4_000,
+            }
+          );
 
-        if (!blobRes.ok) {
-          const err = await readGitHubError(blobRes);
+          if (!blobRes.ok) {
+            const retryAfterSec = getRetryAfterSeconds(blobRes);
+            const err = await readGitHubError(blobRes);
+            const retryable = isRetryableGitHubError(
+              blobRes.status,
+              err,
+              retryAfterSec !== null
+            );
+            return {
+              ok: false as const,
+              status: blobRes.status,
+              error: `Failed uploading ${f.cleanPath}: ${err}`,
+              retryable,
+              retryAfterSec: retryAfterSec ?? (retryable ? 10 : null),
+            };
+          }
+
+          const blobData = (await blobRes.json()) as { sha?: string };
+          if (!blobData.sha) {
+            return {
+              ok: false as const,
+              status: 500,
+              error: `GitHub did not return a blob SHA for ${f.cleanPath}.`,
+              retryable: true,
+              retryAfterSec: 5,
+            };
+          }
+
+          return {
+            ok: true as const,
+            blob: {
+              path: f.cleanPath,
+              sha: blobData.sha,
+              mode: f.mode,
+            },
+          };
+        } catch (err) {
           return {
             ok: false as const,
-            status: blobRes.status,
-            error: `Failed uploading ${f.cleanPath}: ${err}`,
+            status: 504,
+            error: `Network/timeout uploading ${f.cleanPath}: ${
+              err instanceof Error ? err.message : "Request timed out"
+            }`,
+            retryable: true,
+            retryAfterSec: 6,
           };
         }
-
-        const blobData = (await blobRes.json()) as { sha?: string };
-        if (!blobData.sha) {
-          return {
-            ok: false as const,
-            status: 500,
-            error: `GitHub did not return a blob SHA for ${f.cleanPath}.`,
-          };
-        }
-
-        return {
-          ok: true as const,
-          blob: {
-            path: f.cleanPath,
-            sha: blobData.sha,
-            mode: f.mode,
-          },
-        };
       })
     );
 
+    let firstFailure: {
+      status: number;
+      error: string;
+      retryable: boolean;
+      retryAfterSec: number | null;
+    } | null = null;
+
     for (const item of settled) {
-      if (!item.ok) {
-        return NextResponse.json(
-          { error: item.error },
-          { status: item.status }
-        );
+      if (item.ok) {
+        results.push(item.blob);
+      } else if (!firstFailure) {
+        firstFailure = {
+          status: item.status,
+          error: item.error,
+          retryable: item.retryable,
+          retryAfterSec: item.retryAfterSec,
+        };
       }
-      results.push(item.blob);
+    }
+
+    if (firstFailure) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: firstFailure.error,
+          retryable: firstFailure.retryable,
+          ...(firstFailure.retryAfterSec !== null
+            ? { retryAfterSec: firstFailure.retryAfterSec }
+            : {}),
+          // Return any blobs that already succeeded so the client can cache and skip them on retry
+          blobs: results,
+        },
+        { status: firstFailure.status, headers: { "Cache-Control": "no-store" } }
+      );
     }
   }
 

@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [3.15.0] - 2027-01-01
+
+### Added
+- **Step-by-Step Large Upload Queue (`src/lib/upload-chunks.ts`, `src/components/UploadWizard.tsx`):**
+  - Automatically detects large uploads (`> 100` files or `> 12 MB`, such as 880+ file folders/ZIPs) in both **Clean Replace** and **Direct Upload** modes and separates them into manageable commit steps (`50`, `100`, or `150` files per step).
+  - Supports **Auto-Upload All Steps** (with **Pause After Current Step**), **Upload Step X Only** for manual step-by-step control, and **Retry Step X / Resume Remaining** so already-completed steps stay committed on GitHub without losing progress.
+  - Added in-session blob SHA caching (including partial batch recovery) and paginated file preview rendering (`150` files per page) so large selections stay smooth on mobile.
+
+### Fixed
+- **Rate-Limit & Timeout Resilience for Bulk Uploads (`src/lib/github-api.ts`, `src/app/api/github/blob/route.ts`, `src/app/api/github/commit/route.ts`, `src/components/UploadWizard.tsx`):**
+  - Added `ghFetchWithRetry`, `Retry-After` / secondary rate-limit detection, and automatic client-side retry with live countdowns on HTTP `429`, secondary `403`, `5xx`, and transient network errors.
+  - Reduced blob micro-batch size to `6` files / `1.4 MB` raw with gentle server concurrency (`2`) and `maxDuration = 60`, plus safe non-JSON error handling (`413` / `504`).
+  - Added automatic server-side Git tree chunking (`250` entries per `POST /git/trees` call) and raised schema limits in `/api/github/commit` so large commits and post-wipe blob reuse never time out.
+
+### Changed
+- Updated `package.json`, `package-lock.json`, `/api/endpoints`, `/api/health`, `/api/launcher-apps`, `generated-api-routes.json`, `README.md`, and `User-Agent` to `3.15.0`.
+
+---
+
 ## [3.14.0] - 2026-12-14
 
 ### Added

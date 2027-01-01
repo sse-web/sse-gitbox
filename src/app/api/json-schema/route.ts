@@ -74,7 +74,7 @@ export async function GET(req: Request) {
       method: "GET",
       headers: {
         Accept: "application/schema+json, application/json",
-        "User-Agent": "SSE-GitBox/3.14",
+        "User-Agent": "SSE-GitBox/3.15",
       },
       cache: "no-store",
       signal: AbortSignal.timeout(8000),
